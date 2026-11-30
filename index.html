@@ -329,8 +329,8 @@ const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Ag
 const FORMAS = [["","—"],["PIX","PIX"],["DINHEIRO","Dinheiro"],["CARTAO","Cartão"]];
 const DEFAULT_CONFIG = {1:12000, 2:18000, 3:22000, 4:33000};
 const START_YEAR = 2026;
-const APP_VERSION = "3.5.0";
-const APP_BUILD = "22/09/2026";
+const APP_VERSION = "3.5.1";
+const APP_BUILD = "30/11/2026";
 const AG_TIMES = ["08","09","10","11","14","15","16","17","18","19","20","21"];
 const AG_DAYS = ["Segunda","Terça","Quarta","Quinta","Sexta"];
 
@@ -398,10 +398,26 @@ function ensureShape(){
   if(Array.isArray(state.meses)) delete state.meses;
   if(Object.keys(state.anos).length===0) state.anos[START_YEAR]=emptyYear();
   for(const y of Object.keys(state.anos)) normalizaAno(state.anos[y]);
-  if(!state.agenda || typeof state.agenda!=="object") state.agenda={weeks:{}};
-  if(!state.agenda.weeks || typeof state.agenda.weeks!=="object") state.agenda.weeks={};
   if(!Array.isArray(state.listaEspera)) state.listaEspera=[];
-  for(const e of state.listaEspera){ if(!e) continue; if(!e.id) e.id=uid(); if(!Array.isArray(e.horarios)) e.horarios=[]; }
+  state.listaEspera = state.listaEspera
+    .filter(e=>e && typeof e==="object" && !Array.isArray(e))
+    .map(e=>{
+      if(!e.id) e.id=uid();
+      e.nome=txtOuVazio(e.nome); e.telefone=txtOuVazio(e.telefone);
+      if(!Array.isArray(e.horarios)) e.horarios=[];
+      e.horarios=e.horarios
+        .filter(x=>x && typeof x==="object" && !Array.isArray(x))
+        .map(x=>({d:Number(x.d)||0, t:txtOuVazio(x.t)}));
+      return e;
+    });
+  if(!state.agenda || typeof state.agenda!=="object") state.agenda={weeks:{}};
+  if(!state.agenda.weeks || typeof state.agenda.weeks!=="object" || Array.isArray(state.agenda.weeks)) state.agenda.weeks={};
+  for(const key of Object.keys(state.agenda.weeks)){
+    const w=state.agenda.weeks[key];
+    if(!w || typeof w!=="object" || Array.isArray(w)){ state.agenda.weeks[key]=emptyAgWeek(); continue; }
+    for(const f of ["cells","attend","closed"]) if(!w[f] || typeof w[f]!=="object" || Array.isArray(w[f])) w[f]={};
+    for(const f of ["cells","attend"]) for(const k of Object.keys(w[f])) if(!Array.isArray(w[f][k])) w[f][k]=["","",""];
+  }
   seedHistorico2026();
 }
 /* Consolidado histórico do 1º semestre de 2026 (semeado uma única vez; valores em centavos) */
@@ -436,6 +452,42 @@ function normalizaAno(ano){
     if(!Array.isArray(mm.receitasExtras)) mm.receitasExtras=[];
     if(!Array.isArray(mm.despesas)) mm.despesas=[];
     if(!Array.isArray(mm.poupanca)) mm.poupanca=[];
+  }
+  sanitaAno(ano);
+}
+function txtOuVazio(v){ return v==null?"":String(v); }
+function numOuZero(v){
+  if(typeof v==="number" && isFinite(v)) return Math.round(v);
+  const n=parseCents(v);
+  return n==null?0:n;
+}
+function sanitaAno(ano){
+  if(!ano || typeof ano!=="object") return;
+  for(let i=0;i<12;i++){
+    const mm=ano.meses[i]; if(!mm || typeof mm!=="object") continue;
+    mm.alunos = mm.alunos.filter(a=>a && typeof a==="object" && !Array.isArray(a)).map(a=>{
+      a.nome=txtOuVazio(a.nome);
+      if(a.valor!=null) a.valor=numOuZero(a.valor);
+      if(!a.id) a.id=uid();
+      return a;
+    });
+    mm.receitasExtras = mm.receitasExtras.filter(r=>r && typeof r==="object" && !Array.isArray(r)).map(r=>{
+      r.descricao=txtOuVazio(r.descricao); r.valor=numOuZero(r.valor);
+      if(!r.id) r.id=uid();
+      return r;
+    });
+    mm.despesas = mm.despesas.filter(d=>d && typeof d==="object" && !Array.isArray(d)).map(d=>{
+      d.descricao=txtOuVazio(d.descricao); d.valor=numOuZero(d.valor);
+      if(d.status!=="PAGO") d.status="PENDENTE";
+      if(!d.id) d.id=uid();
+      return d;
+    });
+    mm.poupanca = mm.poupanca.filter(p=>p && typeof p==="object" && !Array.isArray(p)).map(p=>{
+      p.descricao=txtOuVazio(p.descricao); p.valor=numOuZero(p.valor);
+      if(p.tipo!=="SAQUE") p.tipo="DEP";
+      if(!p.id) p.id=uid();
+      return p;
+    });
   }
 }
 function getAno(y){
@@ -505,8 +557,8 @@ function mergeBootDraft(draft, stored){
     const d = dw[key]; if(!d) continue;
     const s = sw.weeks[key] || (sw.weeks[key]=emptyAgWeek());
     for(const f of ["cells","attend","closed"]){
-      if(!d[f]) continue;
-      if(!s[f]) s[f]={};
+      if(!d[f] || typeof d[f]!=="object" || Array.isArray(d[f])) continue;
+      if(!s[f] || typeof s[f]!=="object" || Array.isArray(s[f])) s[f]={};
       Object.keys(d[f]).forEach(k=>{ s[f][k]=d[f][k]; });
     }
   }
@@ -597,7 +649,7 @@ function nomeExiste(m,nome,exceptId){ const k=nome.trim().toLowerCase(); return 
    RENDER
    ========================================================================= */
 function render(){
-  document.querySelectorAll("#nav button[data-view], #cfgBtn").forEach(b=>b.classList.toggle("active", b.dataset.view===view));
+  [].forEach.call(document.querySelectorAll("#nav button[data-view], #cfgBtn"),b=>b.classList.toggle("active", b.dataset.view===view));
   refreshYearSel();
   const app=document.getElementById("app");
   if(view==="dashboard") app.innerHTML=renderDashboard();
@@ -610,19 +662,60 @@ function render(){
   window.scrollTo(0,0);
 }
 
+/* Tela de erro visível: nunca deixa a área principal em branco sem explicação.
+   Não apaga nada — oferece recarregar ou abrir sem os dados salvos desta vez. */
+function showFatalError(err){
+  let msg="";
+  try{ msg=(err && err.message)?String(err.message):String(err||"Erro desconhecido"); }catch(e){ msg="Erro desconhecido"; }
+  try{ console.error("Falha no aplicativo:", err); }catch(e){}
+  const app=document.getElementById("app"); if(!app) return;
+  app.innerHTML=`<div class="card">
+    <h2>Não foi possível abrir o aplicativo</h2>
+    <p class="hint" style="margin-top:0">Ocorreu um erro ao carregar a tela. Seus dados salvos não foram apagados.</p>
+    <p class="hint">Detalhe: ${esc(msg)}</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+      <button class="btn" id="fatalReload">Tentar novamente</button>
+      <button class="btn secondary" id="fatalSkip">Abrir sem os dados salvos</button>
+    </div></div>`;
+  const br=document.getElementById("fatalReload"), bs=document.getElementById("fatalSkip");
+  if(br) br.addEventListener("click",()=>recarregarAtualizacao());
+  if(bs) bs.addEventListener("click",()=>{
+    try{ sessionStorage.setItem("ssp_skip_saved","1"); }catch(e){}
+    recarregarAtualizacao();
+  });
+}
+function safeRender(){ try{ render(); return true; }catch(err){ showFatalError(err); return false; } }
+function applyStoredState(s,draft){
+  try{
+    state=s; ensureShape();
+    if(draft) mergeBootDraft(draft,state);
+    return safeRender();
+  }catch(err){ showFatalError(err); return false; }
+}
+window.addEventListener("error",e=>{
+  const app=document.getElementById("app");
+  if(app && !app.childElementCount) showFatalError(e.error||e.message);
+});
+window.addEventListener("unhandledrejection",e=>{
+  const app=document.getElementById("app");
+  if(app && !app.childElementCount) showFatalError(e.reason);
+});
+
 /* ----- Seletor de ano ----- */
 function anosDisponiveis(){
   const cy=new Date().getFullYear();
   const set=new Set();
-  set.add(curYear);
-  Object.keys(state.anos||{}).forEach(y=>{ const n=parseInt(y,10); if(!isNaN(n)) set.add(n); });
+  const add=y=>{ if(typeof y==="number" && isFinite(y) && y>=START_YEAR && y<=2100) set.add(Math.floor(y)); };
+  add(curYear);
+  Object.keys(state.anos||{}).forEach(y=>{ add(parseInt(y,10)); });
   let maxData=START_YEAR;
   set.forEach(y=>{ if(y>maxData) maxData=y; });
   // Sempre oferece de 2026 até (ano corrente+1) e até (maior ano com dados + 1),
-  // permitindo criar o próximo ano quando quiser.
-  const teto=Math.max(cy+1, maxData+1, START_YEAR+1);
-  for(let y=START_YEAR; y<=teto; y++) set.add(y);
-  return [...set].filter(y=>y>=START_YEAR).sort((a,b)=>a-b);
+  // permitindo criar o próximo ano quando quiser. Limite evita laço infinito se
+  // um backup corrompido trouxer um ano absurdo (ex.: 9999999999).
+  const teto=Math.min(Math.max(cy+1, maxData+1, START_YEAR+1), 2100);
+  for(let y=START_YEAR; y<=teto; y++) add(y);
+  return [...set].sort((a,b)=>a-b);
 }
 function refreshYearSel(){
   const sel=document.getElementById("yearSel"); if(!sel) return;
@@ -2238,51 +2331,68 @@ function bindEvents(){
    BOOT
    ========================================================================= */
 (async function boot(){
-  // Limpa o marcador ?v= usado para recarregar sem cache (mantém a URL limpa na barra)
-  try{ if(location.search && /([?&])v=\d{10,}/.test(location.search)){ history.replaceState(null,"",location.origin+location.pathname); } }catch(e){}
-  // 1) UI SEMPRE aparece primeiro (dados default em memória) — nunca fica em branco,
-  //    mesmo que o armazenamento local demore ou falhe (ex.: pré-visualização do iPad).
-  initState();
-  bindEvents();
-  bindPersistFlush();
-  render();
-  setSaved(true);
-  const av=document.getElementById("appVer"); if(av) av.textContent="v"+APP_VERSION;
-  avisaAtualizacao();                         // avisa se a versão publicada mudou desde a última abertura
-  setInterval(checkLembreteBackup, 5*60*1000);   // verifica o lembrete de backup das 18h a cada 5 min
-
-  // 2) Tenta IndexedDB com timeout (não trava a tela). Se abrir, carrega os dados salvos.
   try{
-    db = await withTimeout(openDB(), 2000);
-    storageMode = "idb";
-    const sIdb = await withTimeout(dbGet("state"), 2000).catch(()=>null);
-    const sLs = (()=>{ try{ return JSON.parse(localStorage.getItem("pilates_state")||"null"); }catch(e){ return null; } })();
-    const s = loadBestState(sIdb, sLs);
-    const draft = bootDirty ? state : null;   // edições feitas durante o carregamento
-    if(s){ state = s; ensureShape(); mergeBootDraft(draft, state); render(); }
-    storageReady = true;
-    await persistNow();                       // converge IndexedDB + localStorage
-    checkLembreteBackup();
-    return;
-  }catch(err){ db = null; console.warn("IndexedDB indisponível:", err); }
+    // 1) UI SEMPRE aparece primeiro (dados default em memória) — nunca fica em branco,
+    //    mesmo que o armazenamento local demore ou falhe (ex.: pré-visualização do iPad).
+    initState();
+    bindEvents();
+    bindPersistFlush();
+    if(!safeRender()) return;
+    setSaved(true);
+    const av=document.getElementById("appVer"); if(av) av.textContent="v"+APP_VERSION;
+    avisaAtualizacao();                         // avisa se a versão publicada mudou desde a última abertura
+    // Limpa o marcador ?v= apenas DEPOIS da checagem: se limpar antes, o reload
+    // dispara uma nova checagem e entra em loop quando há divergência de versão.
+    try{ if(location.search && /([?&])v=\d{10,}/.test(location.search)){ history.replaceState(null,"",location.origin+location.pathname); } }catch(e){}
+    setInterval(checkLembreteBackup, 5*60*1000);   // verifica o lembrete de backup das 18h a cada 5 min
 
-  // 3) Fallback: localStorage (funciona em mais contextos que o IndexedDB).
-  try{
-    localStorage.setItem("__pilates_probe", "1"); localStorage.removeItem("__pilates_probe");
-    storageMode = "ls";
-    const draft = bootDirty ? state : null;
-    const raw = localStorage.getItem("pilates_state");
-    if(raw){ state = JSON.parse(raw); ensureShape(); mergeBootDraft(draft, state); render(); }
-    storageReady = true;
-    await persistNow();
-    checkLembreteBackup();
-    return;
-  }catch(err){ console.warn("localStorage indisponível:", err); }
+    // Botão "Abrir sem os dados salvos" da tela de erro: esta sessão não carrega
+    // o estado local (não apaga nada) para permitir importar um backup.
+    let skipSaved=false;
+    try{ skipSaved = sessionStorage.getItem("ssp_skip_saved")==="1"; if(skipSaved) sessionStorage.removeItem("ssp_skip_saved"); }catch(e){}
+    if(skipSaved){
+      storageMode="mem"; storageReady=false;
+      toast("Dados salvos ignorados nesta sessão — importe um backup em Configurações.");
+      return;
+    }
 
-  // 4) Último caso: só memória (sessão). Avisa para usar backup.
-  storageMode = "mem";
-  storageReady = false;
-  setTimeout(()=>toast("Sem armazenamento local neste modo — use Exportar/Importar backup."), 600);
+    // 2) Tenta IndexedDB com timeout (não trava a tela). Se abrir, carrega os dados salvos.
+    try{
+      db = await withTimeout(openDB(), 2000);
+      storageMode = "idb";
+      const sIdb = await withTimeout(dbGet("state"), 2000).catch(()=>null);
+      const sLs = (()=>{ try{ return JSON.parse(localStorage.getItem("pilates_state")||"null"); }catch(e){ return null; } })();
+      const s = loadBestState(sIdb, sLs);
+      const draft = bootDirty ? state : null;   // edições feitas durante o carregamento
+      if(s && !applyStoredState(s, draft)) return;
+      storageReady = true;
+      await persistNow();                       // converge IndexedDB + localStorage
+      checkLembreteBackup();
+      return;
+    }catch(err){ db = null; console.warn("IndexedDB indisponível:", err); }
+
+    // 3) Fallback: localStorage (funciona em mais contextos que o IndexedDB).
+    try{
+      localStorage.setItem("__pilates_probe", "1"); localStorage.removeItem("__pilates_probe");
+      storageMode = "ls";
+      const draft = bootDirty ? state : null;
+      const raw = localStorage.getItem("pilates_state");
+      if(raw){
+        let s=null;
+        try{ s=JSON.parse(raw); }catch(err){ showFatalError(err); return; }
+        if(!applyStoredState(s, draft)) return;
+      }
+      storageReady = true;
+      await persistNow();
+      checkLembreteBackup();
+      return;
+    }catch(err){ console.warn("localStorage indisponível:", err); }
+
+    // 4) Último caso: só memória (sessão). Avisa para usar backup.
+    storageMode = "mem";
+    storageReady = false;
+    setTimeout(()=>toast("Sem armazenamento local neste modo — use Exportar/Importar backup."), 600);
+  }catch(err){ showFatalError(err); }
 })();
 </script>
 </body>
