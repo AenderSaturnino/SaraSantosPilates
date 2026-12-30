@@ -50,12 +50,15 @@
   .aluno-btn{text-align:left;background:#f7f2fd;border:2px solid var(--line);border-radius:12px;padding:14px 18px;font-size:20px;font-weight:800;min-height:54px;}
   .aluno-btn:active{background:#eee2fb;}
   .fin{padding:16px 18px;border-radius:14px;border:2px solid var(--line);border-left-width:8px;margin-bottom:14px;}
-  .fin.pago{background:#fdecec;border-color:var(--red);}
-  .fin.pend{background:#efe1fb;border-color:#9b59d0;}
+  .fin.pago{background:#e6f7ea;border-color:var(--green);}
+  .fin.pend{background:#fdecec;border-color:var(--red);}
+  .fin.neutro{background:#efe1fb;border-color:#9b59d0;}
   .fin .lbl{font-size:15px;font-weight:700;color:var(--muted);}
-  .fin .big{font-size:28px;font-weight:900;margin:4px 0 10px;}
-  .fin.pago .big{color:#a12722;}
-  .fin.pend .big{color:#6a2f9e;}
+  .fin .big{font-size:28px;font-weight:900;margin:4px 0 10px;display:flex;align-items:center;gap:10px;}
+  .fin.pago .big{color:#1c6b3a;}
+  .fin.pend .big{color:#a12722;}
+  .fin.neutro .big{color:#6a2f9e;font-size:20px;}
+  .ok-check{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:50%;background:var(--green);color:#fff;font-size:24px;font-weight:900;flex:0 0 auto;}
   table{width:100%;border-collapse:collapse;}
   .ag-table th,.ag-table td{border:1px solid var(--line);padding:12px 10px;text-align:center;font-size:17px;background:#fff;}
   .ag-table thead th{background:#f1e8fb;color:#120d22;font-size:15px;font-weight:800;}
@@ -63,15 +66,12 @@
   .ag-table .btn{padding:10px 14px;min-height:46px;font-size:15px;width:100%;}
   .ag-table .btn.off{background:#eee6f5;color:var(--muted);}
   .semana-label{font-size:15px;color:var(--muted);font-weight:700;margin-bottom:10px;}
-  .slots-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;}
-  .slots{min-width:620px;}
-  .slots th,.slots td{border:1px solid var(--line);padding:6px;text-align:center;background:#fff;}
-  .slots thead th{background:#f1e8fb;color:#120d22;font-size:15px;font-weight:800;padding:10px 6px;}
-  .slots th.hora{width:74px;background:#f1e8fb;font-weight:900;font-size:18px;}
-  .slot{width:100%;padding:9px 4px;border-radius:10px;background:#e9f8ec;border:2px solid #a8d9b6;color:#1c4d31;font-weight:800;min-height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;}
-  .slot small{font-size:12px;font-weight:600;opacity:.8;margin-top:2px;}
-  .slot.sel{background:#c6ff4d;border-color:#4e8b00;color:#204400;box-shadow:0 0 0 3px rgba(120,200,20,.35);}
-  .nao{color:#c9c2d4;font-size:18px;}
+  .vagas-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:12px;}
+  .vaga-bloco{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:12px 14px;border-radius:12px;background:#e9f8ec;border:2px solid #a8d9b6;color:#1c4d31;min-height:78px;text-align:left;}
+  .vaga-bloco .vb-dia{font-size:14px;font-weight:800;}
+  .vaga-bloco .vb-hora{font-size:24px;font-weight:900;line-height:1.1;}
+  .vaga-bloco .vb-qtd{font-size:13px;opacity:.8;}
+  .vaga-bloco.sel{background:#c6ff4d;border-color:#4e8b00;color:#204400;box-shadow:0 0 0 3px rgba(120,200,20,.35);}
   .acoes{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;}
   .acoes .btn{flex:1 1 160px;}
   .de-para{display:flex;flex-direction:column;gap:12px;margin:16px 0;}
@@ -179,18 +179,18 @@ function renderBusca(){
 function renderFin(){
   const status=alunoSel.status;
   if(status==="DESCONHECIDO"){
-    return `<div class="fin pend">
+    return `<div class="fin neutro">
       <div class="lbl">Situação financeira — ${esc(dados.mesLabel||"Mês atual")}</div>
-      <div class="big" style="font-size:20px">Consulte a Sara</div>
+      <div class="big">Consulte a Sara</div>
       <p class="hint" style="margin:0;color:#6a2f9e">Seu nome está na agenda desta semana, mas não consta na lista financeira do mês. Fale com a Sara para confirmar seu status.</p>
     </div>`;
   }
   const pago=status==="PAGO";
   return `<div class="fin ${pago?"pago":"pend"}">
     <div class="lbl">Situação financeira — ${esc(dados.mesLabel||"Mês atual")}</div>
-    <div class="big">${pago?"✓ Pago":"Em Aberto"}</div>
+    <div class="big">${pago?'<span class="ok-check">✓</span> Pago':"⚠️ Em Aberto"}</div>
     ${pago?"":`<button class="btn" data-acao="pix">📋 Copiar chave PIX da Sara</button>`}
-    ${pago?"":`<div class="hint" style="color:#6a2f9e">Chave PIX: ${esc(dados.chavePix||"")}</div>`}
+    ${pago?"":`<div class="hint" style="color:#a12722">Chave PIX: ${esc(dados.chavePix||"")}</div>`}
   </div>`;
 }
 function renderAgendaAluno(){
@@ -221,29 +221,23 @@ function renderAgendaAluno(){
 }
 function renderVagas(){
   const mon=mondayOf(new Date());
-  let head=`<tr><th class="hora">Horário</th>`;
-  for(let d=0;d<AG_DAYS.length;d++) head+=`<th>${AG_DAYS[d].toUpperCase()}-${pad2(addDays(mon,d).getDate())}</th>`;
-  head+=`</tr>`;
-  let body="";
-  for(const t of AG_TIMES){
-    body+=`<tr><th class="hora">${t}h</th>`;
-    for(let d=0;d<AG_DAYS.length;d++){
-      const nm=nomesSlot(d,t), qtd=nm.filter(Boolean).length;
-      const elegivel=!fechado(d,t) && !(de.d===d && de.t===t) && qtd>=1 && qtd<=2 && podeReagendar(mon,d,t);
-      if(!elegivel) body+=`<td><span class="nao">—</span></td>`;
-      else{
-        const sel=para && para.d===d && para.t===t;
-        body+=`<td><button class="slot${sel?" sel":""}" data-acao="sel-slot" data-d="${d}" data-t="${t}">${t}h<small>${qtd} aluno${qtd>1?"s":""}</small></button></td>`;
-      }
-    }
-    body+=`</tr>`;
+  const vagas=[];
+  for(let d=0; d<AG_DAYS.length; d++) for(const t of AG_TIMES){
+    const nm=nomesSlot(d,t), qtd=nm.filter(Boolean).length;
+    if(fechado(d,t) || (de.d===d && de.t===t) || qtd<1 || qtd>2 || !podeReagendar(mon,d,t)) continue;
+    vagas.push({d,t,qtd});
   }
+  const blocos=vagas.map(v=>{
+    const sel=para && para.d===v.d && para.t===v.t;
+    const dia=addDays(mon,v.d);
+    return `<button class="vaga-bloco${sel?" sel":""}" data-acao="sel-slot" data-d="${v.d}" data-t="${v.t}"><span class="vb-dia">${AG_DAYS[v.d].toUpperCase()}-${pad2(dia.getDate())}</span><span class="vb-hora">${v.t}h</span><span class="vb-qtd">${v.qtd} aluno${v.qtd>1?"s":""}</span></button>`;
+  }).join("");
   return `<div class="top-actions"><button class="btn ghost" data-acao="voltar-agenda">← Voltar</button></div>
     <div class="card">
       <h2>Escolha o novo horário</h2>
       <p class="hint" style="margin-top:0">Aluno(a) <b>${esc(alunoSel.nome)}</b> — atual: <b>${dataHora(de.d,de.t)}</b></p>
-      <p class="hint">Aparecem apenas horários abertos com 1 ou 2 alunos e dentro do prazo. Toque em um horário para selecioná-lo (fica verde-limão).</p>
-      <div class="slots-wrap"><table class="slots"><thead>${head}</thead><tbody>${body}</tbody></table></div>
+      <p class="hint">Toque em um horário para selecioná-lo</p>
+      ${blocos?`<div class="vagas-grid">${blocos}</div>`:'<p class="hint">Não há horários disponíveis para reagendamento nesta semana.</p>'}
       <div class="acoes"><button class="btn ghost" data-acao="voltar-agenda">Cancelar</button><button class="btn green" data-acao="ir-confirmar" ${para?"":"disabled"}>Confirmar escolha</button></div>
     </div>`;
 }

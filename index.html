@@ -258,6 +258,8 @@
   .ag-line.ag-vaga .ag-name::placeholder{color:rgba(90,90,90,.75);font-weight:600;}
   .ag-line.ag-trocada{background:#fff0cc;}
   .ag-line.ag-trocada .ag-name{font-weight:800;}
+  .ag-line.ag-divergente .ag-name{color:var(--red);font-weight:800;}
+  .ag-warn-tri{flex:0 0 auto;font-size:14px;line-height:1;margin:0 2px 0 0;}
   .modal select{width:100%;padding:12px;border-radius:12px;border:2px solid var(--line);min-height:48px;margin-top:6px;font-size:16px;background:#fff;}
   .modal .mlbl{display:block;margin-top:12px;font-weight:700;font-size:14px;color:var(--ink);}
   .ag-openlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px 10px;margin-top:8px;padding:2px;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;}
@@ -336,7 +338,7 @@ const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Ag
 const FORMAS = [["","—"],["PIX","PIX"],["DINHEIRO","Dinheiro"],["CARTAO","Cartão"]];
 const DEFAULT_CONFIG = {1:12000, 2:18000, 3:22000, 4:33000};
 const START_YEAR = 2026;
-const APP_VERSION = "3.7.2";
+const APP_VERSION = "3.7.3";
 const APP_BUILD = "29/12/2026";
 const AG_TIMES = ["08","09","10","11","14","15","16","17","18","19","20","21"];
 const AG_DAYS = ["Segunda","Terça","Quarta","Quinta","Sexta"];
@@ -1600,6 +1602,7 @@ function renderAgenda(){
   const w=getAgWeek(agWeekMon);
   const title=agWeekTitle(agWeekMon);
   const logo=logoSrc();
+  const nomesFinanceiros=new Set((m().alunos||[]).map(a=>normCloud(a.nome)).filter(Boolean));
   let head=`<tr><th class="ag-corner"><div class="ag-corner-in"><img src="${logo}" alt=""><div class="ag-brand"><span>Sara</span><span>Santos</span></div></div></th>`;
   for(let d=0; d<AG_DAYS.length; d++){ const dd=String(addDays(agWeekMon,d).getDate()).padStart(2,"0"); head+=`<th class="ag-day" data-day="${d}">${AG_DAYS[d].toUpperCase()}-${dd}</th>`; }
   head+=`</tr>`;
@@ -1615,12 +1618,14 @@ function renderAgenda(){
         let lines="";
         for(let l=0;l<3;l++){
           const st=at[l]||"";
-          const vazia=!(typeof nm[l]==="string" && nm[l].trim());
+          const nomeAtual=typeof nm[l]==="string"?nm[l].trim():"";
+          const vazia=!nomeAtual;
+          const divergente=!!nomeAtual && !nomesFinanceiros.has(normCloud(nomeAtual));
           const trocada=!!(w.changed && w.changed[agKey(d,t)+"_"+l]);
-          const lineCls=(st==="on"?" att-on":st==="off"?" att-off":"")+(vazia && !st?" ag-vaga":"")+(trocada?" ag-trocada":"");
+          const lineCls=(st==="on"?" att-on":st==="off"?" att-off":"")+(vazia && !st?" ag-vaga":"")+(trocada?" ag-trocada":"")+(divergente?" ag-divergente":"");
           const btnCls=st==="on"?"on":st==="off"?"off":"";
           const ph=vazia && !st?' placeholder="Disponível"':"";
-          lines+=`<div class="ag-line${lineCls}"><button class="ag-att ${btnCls}" data-action="agenda-att" data-day="${d}" data-time="${t}" data-line="${l}" title="Presença: neutro → veio → faltou" aria-label="Presença do aluno"></button><input class="ag-name" type="text" data-live="agenda-cell" data-day="${d}" data-time="${t}" data-line="${l}" value="${esc(nm[l]||"")}"${ph}></div>`;
+          lines+=`<div class="ag-line${lineCls}"><button class="ag-att ${btnCls}" data-action="agenda-att" data-day="${d}" data-time="${t}" data-line="${l}" title="Presença: neutro → veio → faltou" aria-label="Presença do aluno"></button>${divergente?'<span class="ag-warn-tri" title="Nome não encontrado na lista financeira">⚠</span>':""}<input class="ag-name" type="text" data-live="agenda-cell" data-day="${d}" data-time="${t}" data-line="${l}" value="${esc(nm[l]||"")}"${ph}></div>`;
         }
         body+=`<td class="ag-cell" data-day="${d}" data-time="${t}">${lines}</td>`;
       }
