@@ -329,8 +329,8 @@ const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Ag
 const FORMAS = [["","—"],["PIX","PIX"],["DINHEIRO","Dinheiro"],["CARTAO","Cartão"]];
 const DEFAULT_CONFIG = {1:12000, 2:18000, 3:22000, 4:33000};
 const START_YEAR = 2026;
-const APP_VERSION = "3.5.1";
-const APP_BUILD = "30/11/2026";
+const APP_VERSION = "3.6.0";
+const APP_BUILD = "29/12/2026";
 const AG_TIMES = ["08","09","10","11","14","15","16","17","18","19","20","21"];
 const AG_DAYS = ["Segunda","Terça","Quarta","Quinta","Sexta"];
 
@@ -778,7 +778,7 @@ function monthBar(){
 /* ----- Alunos (resumo + lista + encerramento) ----- */
 function renderAlunosShell(){
   const t=totaisMes(curMeses()[curMonth]);
-  const isDez=curMonth>=11;
+  const destLabel=migraLabelTexto();
   return `
   ${monthBar()}
 
@@ -804,9 +804,9 @@ function renderAlunosShell(){
 
   <div class="card">
     <div class="section-title">Encerramento do mês</div>
-    <p class="hint" style="margin-top:0">Leva todos os alunos (nome, dias e valor) para <b>${isDez?"—":MESES[curMonth+1]}</b> como <b>PENDENTE</b> e pagamento em aberto.</p>
-    <button class="btn block" data-action="encerrar" ${isDez?"disabled":""}>
-      ${isDez?"Dezembro não tem próximo mês":"Encerrar "+MESES[curMonth]+" e migrar para "+MESES[curMonth+1]}
+    <p class="hint" style="margin-top:0">Leva todos os alunos (nome, dias e valor) para <b>${destLabel}</b> como <b>PENDENTE</b> e pagamento em aberto.</p>
+    <button class="btn block" data-action="encerrar">
+      Encerrar ${MESES[curMonth]} e migrar para ${destLabel}
     </button>
   </div>`;
 }
@@ -1286,13 +1286,38 @@ async function agendaMigrar(){
   const nk=agWeekKey(prox);
   const dest=state.agenda.weeks[nk];
   const destComDados = dest && (
-    Object.values(dest.cells||{}).some(a=>a.some(x=>x&&x.trim())) ||
+    Object.values(dest.cells||{}).some(a=>Array.isArray(a) && a.some(x=>x&&x.trim())) ||
     Object.keys(dest.closed||{}).length>0
   );
   if(destComDados){
-    if(!await confirmDialog("A próxima semana já possui dados. Deseja substituí-los pelos nomes desta semana?")) return;
+    if(!await confirmDialog("A próxima semana já possui dados. Deseja complementar os dados da semana seguinte com os alunos da semana anterior conforme as regras pré estabelecidas?")) return;
+    const out=emptyAgWeek();
+    const chaves=new Set([...Object.keys(w.cells||{}), ...Object.keys(dest.cells||{})]);
+    for(const k of chaves){
+      const srcArr=Array.isArray(w.cells[k])?w.cells[k]:[];
+      const dstArr=Array.isArray(dest.cells[k])?dest.cells[k]:[];
+      const nomes=[0,1,2].map(i=>{
+        const dn=dstArr[i];
+        if(typeof dn==="string" && dn.trim()) return dn;
+        const sn=srcArr[i];
+        return (typeof sn==="string" && sn.trim()) ? sn : "";
+      });
+      if(nomes.some(x=>x)) out.cells[k]=nomes;
+    }
+    for(const k of Object.keys(dest.closed||{})){
+      if(dest.closed[k]) out.closed[k]=true;
+    }
+    for(const k of Object.keys(w.closed||{})){
+      if(!w.closed[k] || out.closed[k]) continue;
+      const destTemDados = Object.prototype.hasOwnProperty.call(dest.closed||{}, k) ||
+        (Array.isArray(dest.cells[k]) && dest.cells[k].some(x=>x&&x.trim()));
+      if(!destTemDados) out.closed[k]=true;
+    }
+    out.attend=JSON.parse(JSON.stringify(dest.attend||{}));
+    state.agenda.weeks[nk]=out;
+  } else {
+    state.agenda.weeks[nk]=JSON.parse(JSON.stringify({cells:w.cells, closed:w.closed}));
   }
-  state.agenda.weeks[nk]=JSON.parse(JSON.stringify({cells:w.cells, closed:w.closed}));
   agWeekMon=prox; touch(); render();
   toast("Nomes migrados para a próxima semana.");
 }
@@ -1734,22 +1759,23 @@ function commitAlunoNome(id,val){
 }
 
 async function encerrarMes(){
-  if(curMonth>=11){ toast("Dezembro não tem próximo mês nesta versão."); return; }
-  const dest=curMonth+1;
+  const nextYear = curMonth===11 ? curYear+1 : curYear;
+  const dest = curMonth===11 ? 0 : curMonth+1;
+  const destLabel = migraLabelTexto();
   const src=m();
   if(src.alunos.length===0){ toast("Não há alunos para migrar."); return; }
-  if(!await confirmDialog(`Encerrar ${MESES[curMonth]} e migrar ${src.alunos.length} aluno(s) para ${MESES[dest]}? Todos entrarão como PENDENTE, pagamento em aberto.`)) return;
-  const meses=curMeses();
+  if(!await confirmDialog(`Encerrar ${MESES[curMonth]} e migrar ${src.alunos.length} aluno(s) para ${destLabel}? Todos entrarão como PENDENTE, pagamento em aberto.`)) return;
+  const meses=getAno(nextYear).meses;
   if(meses[dest].alunos.length>0){
-    if(!await confirmDialog(`O mês ${MESES[dest]} já tem ${meses[dest].alunos.length} aluno(s). Eles serão SUBSTITUÍDOS pelos alunos de ${MESES[curMonth]}. Continuar?`)) return;
+    if(!await confirmDialog(`O mês ${destLabel} já tem ${meses[dest].alunos.length} aluno(s). Eles serão SUBSTITUÍDOS pelos alunos de ${MESES[curMonth]}. Continuar?`)) return;
   }
   meses[dest].alunos = src.alunos.map(a=>({
     id:uid(), nome:a.nome, diasSemana:a.diasSemana, valor:a.valor,
     formaPagamento:"", status:"PENDENTE", valorManual:!!a.valorManual
   }));
   sortAlunos(meses[dest]);
-  touch(); toast(`Migrado para ${MESES[dest]}.`);
-  curMonth=dest; view="alunos"; render();
+  touch(); toast(`Migrado para ${destLabel}.`);
+  curYear=nextYear; curMonth=dest; view="alunos"; render();
 }
 
 /* Despesas */
