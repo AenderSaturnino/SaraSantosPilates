@@ -329,7 +329,7 @@ const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Ag
 const FORMAS = [["","—"],["PIX","PIX"],["DINHEIRO","Dinheiro"],["CARTAO","Cartão"]];
 const DEFAULT_CONFIG = {1:12000, 2:18000, 3:22000, 4:33000};
 const START_YEAR = 2026;
-const APP_VERSION = "3.6.0";
+const APP_VERSION = "3.6.1";
 const APP_BUILD = "29/12/2026";
 const AG_TIMES = ["08","09","10","11","14","15","16","17","18","19","20","21"];
 const AG_DAYS = ["Segunda","Terça","Quarta","Quinta","Sexta"];
@@ -341,6 +341,9 @@ let curMonth = new Date().getMonth();
 let curYear = Math.max(START_YEAR, new Date().getFullYear());
 let agWeekMon = null;      // Date: segunda-feira da semana exibida na Agenda
 let saveTimer = null;
+let saveSeq = 0;            // incrementa a cada edição para não marcar "Salvo" antes da última
+let saveInFlight = null;    // gravação em andamento (serializada, uma por vez)
+let lastSaveErrToast = 0;
 let bootDirty = false;      // usuário editou antes do armazenamento terminar de carregar
 let storageReady = false;   // armazenamento local carregado e pronto para persistir
 let storageMode = "mem";   // 'idb' | 'ls' | 'mem'
@@ -376,7 +379,16 @@ function dbGet(key){
   return new Promise((res,rej)=>{ const t=db.transaction("kv","readonly").objectStore("kv").get(key); t.onsuccess=()=>res(t.result); t.onerror=()=>rej(t.error); });
 }
 function dbSet(key,val){
-  return new Promise((res,rej)=>{ const t=db.transaction("kv","readwrite").objectStore("kv").put(val,key); t.onsuccess=()=>res(); t.onerror=()=>rej(t.error); });
+  return withTimeout(new Promise((res,rej)=>{
+    let t;
+    try{ t=db.transaction("kv","readwrite"); }catch(e){ rej(e); return; }
+    const req=t.objectStore("kv").put(val,key);
+    let erro=null;
+    req.onerror=()=>{ erro=erro||req.error||new Error("erro ao gravar"); };
+    t.onerror=()=>{ erro=erro||t.error||new Error("erro na transação"); };
+    t.onabort=()=>{ rej(erro||t.error||new Error("transação abortada")); };
+    t.oncomplete=()=>{ if(erro) rej(erro); else res(); };
+  }), 4000);
 }
 
 /* ---------- State ---------- */
@@ -502,18 +514,46 @@ async function persistNow(){
   if(!storageReady || storageMode==="mem" || !state) return;
   state.savedAt = Date.now();
   const json=JSON.stringify(state);
-  try{ localStorage.setItem("pilates_state", json); }catch(e){}
-  if(storageMode==="idb" && db) return dbSet("state", state);
+  let lsOk=false;
+  try{ localStorage.setItem("pilates_state", json); lsOk=true; }catch(e){}
+  if(storageMode==="idb" && db){
+    try{
+      await dbSet("state", state);
+      return;
+    }catch(e){
+      console.warn("IndexedDB falhou ao gravar, usando localStorage:", e);
+      if(lsOk){ storageMode="ls"; db=null; return; }
+      throw e;
+    }
+  }
+  if(!lsOk) throw new Error("localStorage indisponível");
 }
 async function flushSave(){
-  try{
-    await persistNow();
-    setSaved(true);
-  }catch(e){
-    console.warn("Falha ao salvar:", e);
-    setSaved(false);
-    if(storageReady) toast("Não foi possível salvar — verifique o armazenamento do aparelho.");
-  }
+  if(!storageReady || storageMode==="mem" || !state) return false;
+  if(saveInFlight) return saveInFlight;
+  const p=(async()=>{
+    let ok=false, seq=-1;
+    try{
+      do{
+        seq=saveSeq;
+        await persistNow();
+        ok=true;
+      }while(saveSeq!==seq);
+    }catch(e){
+      ok=false;
+      console.warn("Falha ao salvar:", e);
+      if(Date.now()-lastSaveErrToast>5000){
+        lastSaveErrToast=Date.now();
+        toast("Não foi possível salvar — verifique o armazenamento do aparelho.");
+      }
+    }
+    const atual=saveSeq===seq;
+    if(atual) setSaved(ok);
+    else setSaved(false);
+    return ok && atual;
+  })().finally(()=>{ saveInFlight=null; });
+  saveInFlight=p;
+  return p;
 }
 function setSaved(saved){
   const el = document.getElementById("saveInd");
@@ -522,6 +562,7 @@ function setSaved(saved){
   else { el.textContent="● Alterações não salvas"; el.classList.add("dirty"); }
 }
 function touch(){
+  saveSeq++;
   setSaved(false);
   if(!storageReady) bootDirty = true;   // editou durante o carregamento: reaplica depois
   clearTimeout(saveTimer);
@@ -2273,7 +2314,7 @@ function bindEvents(){
       case "backup-share": await guardarBackupShare(); break;
       case "export": exportBackup(); break;
       case "import": importBackup(); break;
-      case "save-now": await persistNow(); setSaved(true); toast("Dados salvos."); break;
+      case "save-now": if(await flushSave()) toast("Dados salvos."); break;
       case "app-reload": recarregarAtualizacao(); break;
       case "backup-text": backupComoTexto(); break;
       case "import-text": await importarDeTexto(); break;
