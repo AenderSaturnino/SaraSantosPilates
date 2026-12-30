@@ -12,6 +12,9 @@
 <meta http-equiv="Expires" content="0">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" type="image/png" href="icon.png">
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <title>Sara Santos Pilates - Gestão de Alunos e Financeiro</title>
 <style>
   :root{
@@ -251,6 +254,10 @@
   .ag-hl-col.ag-hl-row{box-shadow:inset 2px 2px 0 0 var(--brand),inset -2px -2px 0 0 var(--brand);}
   .ag-table th.ag-hl-head{background:#8fd4a3;color:#153d26;}
   .ag-table .ag-line.ag-hl-line{background:#8fd4a3;}
+  .ag-line.ag-vaga{background:#e9f8ec;}
+  .ag-line.ag-vaga .ag-name::placeholder{color:rgba(90,90,90,.75);font-weight:600;}
+  .ag-line.ag-trocada{background:#fff0cc;}
+  .ag-line.ag-trocada .ag-name{font-weight:800;}
   .modal select{width:100%;padding:12px;border-radius:12px;border:2px solid var(--line);min-height:48px;margin-top:6px;font-size:16px;background:#fff;}
   .modal .mlbl{display:block;margin-top:12px;font-weight:700;font-size:14px;color:var(--ink);}
   .ag-openlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px 10px;margin-top:8px;padding:2px;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;}
@@ -329,10 +336,21 @@ const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Ag
 const FORMAS = [["","—"],["PIX","PIX"],["DINHEIRO","Dinheiro"],["CARTAO","Cartão"]];
 const DEFAULT_CONFIG = {1:12000, 2:18000, 3:22000, 4:33000};
 const START_YEAR = 2026;
-const APP_VERSION = "3.6.1";
+const APP_VERSION = "3.7.0";
 const APP_BUILD = "29/12/2026";
 const AG_TIMES = ["08","09","10","11","14","15","16","17","18","19","20","21"];
 const AG_DAYS = ["Segunda","Terça","Quarta","Quinta","Sexta"];
+const DEFAULT_PIX = "49060228000166";
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyD5d2ln51WoCp6EFgFOQj3vzu4VhVRFTkw",
+  authDomain: "sarasantospilates.firebaseapp.com",
+  projectId: "sarasantospilates",
+  storageBucket: "sarasantospilates.firebasestorage.app",
+  messagingSenderId: "572095349348",
+  appId: "1:572095349348:web:169c0b1b7509b623f79571"
+};
+let cloudApp=null, cloudDb=null, cloudAuth=null, cloudUser=null, cloudReady=false;
+let cloudSyncing=false, cloudIntervalTimer=null, cloudDebounceTimer=null, cloudPublishPending=false, cloudApplying=false, cloudNotifBusy=false;
 
 let db = null;
 let state = null;          // { config:{1..4}, meses:[12] }
@@ -402,6 +420,8 @@ function ensureShape(){
   if(!("lastAutoBackup" in state.meta)) state.meta.lastAutoBackup = null;
   if(!state.config) state.config = {...DEFAULT_CONFIG};
   for(const k of [1,2,3,4]) if(state.config[k]==null) state.config[k]=DEFAULT_CONFIG[k];
+  if(!state.config.pix || typeof state.config.pix!=="string") state.config.pix=DEFAULT_PIX;
+  if(!state.cloud || typeof state.cloud!=="object" || Array.isArray(state.cloud)) state.cloud={};
   // Migração: modelo antigo (state.meses, ano único) -> multi-ano (state.anos)
   if(!state.anos || typeof state.anos!=="object"){
     state.anos={};
@@ -427,7 +447,7 @@ function ensureShape(){
   for(const key of Object.keys(state.agenda.weeks)){
     const w=state.agenda.weeks[key];
     if(!w || typeof w!=="object" || Array.isArray(w)){ state.agenda.weeks[key]=emptyAgWeek(); continue; }
-    for(const f of ["cells","attend","closed"]) if(!w[f] || typeof w[f]!=="object" || Array.isArray(w[f])) w[f]={};
+    for(const f of ["cells","attend","closed","changed"]) if(!w[f] || typeof w[f]!=="object" || Array.isArray(w[f])) w[f]={};
     for(const f of ["cells","attend"]) for(const k of Object.keys(w[f])) if(!Array.isArray(w[f][k])) w[f][k]=["","",""];
   }
   seedHistorico2026();
@@ -550,6 +570,7 @@ async function flushSave(){
     const atual=saveSeq===seq;
     if(atual) setSaved(ok);
     else setSaved(false);
+    if(ok && atual && cloudUser && cloudReady && !cloudApplying) cloudSyncSoon();
     return ok && atual;
   })().finally(()=>{ saveInFlight=null; });
   saveInFlight=p;
@@ -564,6 +585,7 @@ function setSaved(saved){
 function touch(){
   saveSeq++;
   setSaved(false);
+  if(!cloudApplying) cloudPublishPending=true;
   if(!storageReady) bootDirty = true;   // editou durante o carregamento: reaplica depois
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushSave, 250);
@@ -597,7 +619,7 @@ function mergeBootDraft(draft, stored){
   for(const key of Object.keys(dw)){
     const d = dw[key]; if(!d) continue;
     const s = sw.weeks[key] || (sw.weeks[key]=emptyAgWeek());
-    for(const f of ["cells","attend","closed"]){
+    for(const f of ["cells","attend","closed","changed"]){
       if(!d[f] || typeof d[f]!=="object" || Array.isArray(d[f])) continue;
       if(!s[f] || typeof s[f]!=="object" || Array.isArray(s[f])) s[f]={};
       Object.keys(d[f]).forEach(k=>{ s[f][k]=d[f][k]; });
@@ -1173,6 +1195,158 @@ function niceMax(v){
   return m*p;
 }
 
+/* =========================================================================
+   NUVEM (Firebase): sincronização da semana atual, PIX e avisos de troca
+   ========================================================================= */
+function cloudSyncSoon(delay){
+  clearTimeout(cloudDebounceTimer);
+  cloudDebounceTimer=setTimeout(cloudSync, delay==null?900:delay);
+}
+function cloudInit(){
+  if(typeof firebase==="undefined"){ console.warn("SDK Firebase não carregado (sem internet)."); return; }
+  try{
+    cloudApp=firebase.apps.length?firebase.app():firebase.initializeApp(FIREBASE_CONFIG);
+    cloudDb=cloudApp.firestore();
+    cloudAuth=cloudApp.auth();
+    cloudReady=true;
+    cloudAuth.onAuthStateChanged(u=>{
+      cloudUser=u||null;
+      if(view==="config") render();
+      if(cloudUser && storageReady) cloudSyncSoon(200);
+    });
+    cloudIntervalTimer=setInterval(()=>{ if(cloudUser) cloudSync(); }, 8000);
+    document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible" && cloudUser) cloudSyncSoon(200); });
+  }catch(e){ console.warn("Falha ao iniciar Firebase:", e); }
+}
+async function cloudLogin(){
+  if(!cloudReady){ toast("Sem conexão com a internet no momento."); return; }
+  const r=await modalForm(`<h3>Entrar para sincronizar</h3>
+    <p class="hint" style="margin-top:0">Use o e-mail e a senha cadastrados no Firebase.</p>
+    <label class="mlbl">E-mail</label><input id="clEmail" type="email" autocomplete="username">
+    <label class="mlbl">Senha</label><input id="clPass" type="password" autocomplete="current-password">
+    <div class="modal-actions"><button class="btn ghost" data-mres="null">Cancelar</button><button class="btn" data-mres="ok">Entrar</button></div>`);
+  if(r.res!=="ok") return;
+  try{
+    await cloudAuth.signInWithEmailAndPassword((r.form.clEmail||"").trim(), r.form.clPass||"");
+    toast("Conectada à sincronização.");
+  }catch(e){ toast("Não foi possível entrar: verifique e-mail e senha."); }
+}
+async function cloudLogout(){
+  try{ await cloudAuth.signOut(); toast("Sincronização desconectada."); }catch(e){}
+}
+function cloudNormalizeAgenda(rd){
+  const celulas={}, fechados={};
+  for(const [k,arr] of Object.entries(rd.celulas||{})){
+    const mm=/^([0-4])_(\d{2})$/.exec(k);
+    if(!mm || !AG_TIMES.includes(mm[2]) || !Array.isArray(arr)) continue;
+    celulas[k]=[0,1,2].map(i=>typeof arr[i]==="string"?arr[i].trim():"");
+  }
+  for(const k of Object.keys(rd.fechados||{})) if(rd.fechados[k]) fechados[k]=true;
+  return {celulas, fechados};
+}
+function cloudSnapshot(){
+  ensureAgWeek();
+  const mon=mondayOf(new Date());
+  const w=getAgWeek(mon);
+  const celulas={}, fechados={};
+  for(let d=0; d<AG_DAYS.length; d++) for(const t of AG_TIMES){
+    const k=agKey(d,t);
+    if(w.closed[k]) fechados[k]=true;
+    else{
+      const nm=agNames(w,d,t);
+      celulas[k]=[0,1,2].map(i=>typeof nm[i]==="string"?nm[i].trim():"");
+    }
+  }
+  const alunos=(m().alunos||[]).map(a=>({nome:(a.nome||"").trim(), status:a.status==="PAGO"?"PAGO":"PENDENTE"})).filter(a=>a.nome);
+  return {
+    semanaKey: agWeekKey(mon), celulas, fechados, alunos,
+    mesAtual: `${curYear}-${pad2(curMonth+1)}`,
+    mesLabel: MESES[curMonth] + " de " + curYear,
+    chavePix: String(state.config.pix||DEFAULT_PIX).trim(),
+    atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
+  };
+}
+function cloudApplyRemote(rd,norm){
+  const w=getAgWeek(mondayOf(new Date()));
+  const changed={};
+  for(const [k,arr] of Object.entries(norm.celulas)){
+    const old=Array.isArray(w.cells[k])?w.cells[k]:["","",""];
+    for(let l=0;l<3;l++){
+      if(arr[l] && (old[l]||"").trim()!==arr[l]) changed[k+"_"+l]=true;
+    }
+  }
+  w.cells=norm.celulas; w.closed=norm.fechados; w.changed=changed;
+  if(view==="agenda") render();
+}
+async function cloudShowNotifications(){
+  if(cloudNotifBusy) return;
+  cloudNotifBusy=true;
+  try{
+    const docs=await withTimeout(cloudDb.collection("notificacoes").orderBy("criadoEm").get(), 6000);
+    for(const doc of docs.docs){
+      const d=doc.data();
+      if(!d || !d.texto) continue;
+      await modal(`<h3>${d.tipo==="fechamento"?"Horário fechado":"Aviso de reagendamento"}</h3>
+        <p style="font-size:18px;line-height:1.5">${esc(d.texto)}</p>
+        <div class="modal-actions"><button class="btn" data-mres="ok">OK</button></div>`);
+      try{ await withTimeout(doc.ref.delete(), 4000); }catch(e){ console.warn("Falha ao remover aviso:", e); }
+    }
+  }catch(e){ console.warn("Não foi possível ler avisos:", e); }
+  finally{ cloudNotifBusy=false; }
+}
+async function cloudSync(){
+  if(!cloudReady || !cloudDb || !cloudUser || cloudSyncing || !storageReady || !state) return;
+  cloudSyncing=true;
+  try{
+    const ref=cloudDb.collection("estudio").doc("agenda");
+    const remote=await withTimeout(ref.get(), 6000);
+    const rd=remote.exists?remote.data():null;
+    const semanaAtual=agWeekKey(mondayOf(new Date()));
+    const lp=state.cloud.lastPublished||null;
+    let houveTroca=false;
+    if(rd && rd.semanaKey===semanaAtual){
+      const norm=cloudNormalizeAgenda(rd);
+      const agora=JSON.stringify(norm);
+      const antes=(lp && lp.semanaKey===semanaAtual) ? JSON.stringify({celulas:lp.celulas, fechados:lp.fechados}) : null;
+      if(antes!==null && antes!==agora){
+        cloudApplying=true;
+        try{
+          cloudApplyRemote(rd,norm);
+          state.cloud.lastPublished={semanaKey:semanaAtual, celulas:norm.celulas, fechados:norm.fechados};
+          touch();
+        }finally{ cloudApplying=false; }
+        houveTroca=true;
+      }else if(antes===null){
+        state.cloud.lastPublished={semanaKey:semanaAtual, celulas:norm.celulas, fechados:norm.fechados};
+      }
+    }
+    if(houveTroca) await cloudShowNotifications();
+    if(!rd || cloudPublishPending || (rd.semanaKey!==semanaAtual)){
+      const snap=cloudSnapshot();
+      const antesRemote=rd ? JSON.stringify(cloudNormalizeAgenda(rd)) : null;
+      const ok=await withTimeout(cloudDb.runTransaction(async tx=>{
+        const doc=await tx.get(ref);
+        if(doc.exists && antesRemote!==null){
+          const atual=JSON.stringify(cloudNormalizeAgenda(doc.data()));
+          if(atual!==antesRemote) return false;
+        }
+        tx.set(ref,snap);
+        return true;
+      }), 6000);
+      if(ok){
+        cloudPublishPending=false;
+        cloudApplying=true;
+        try{
+          state.cloud.lastPublished={semanaKey:snap.semanaKey, celulas:snap.celulas, fechados:snap.fechados};
+          touch();
+        }finally{ cloudApplying=false; }
+      }
+      await cloudShowNotifications();
+    }
+  }catch(e){ console.warn("Sincronização cloud falhou:", e); }
+  finally{ cloudSyncing=false; }
+}
+
 /* ----- Config ----- */
 function renderConfig(){
   const c=state.config;
@@ -1189,6 +1363,21 @@ function renderConfig(){
       <div class="cfg-item"><label>4 dias/semana</label><input type="text" inputmode="decimal" data-field="cfg" data-dias="4" value="${fmt(c[4])}"></div>
     </div>
     <p class="hint">Alterar um valor vale apenas para novos preenchimentos. Meses já registrados preservam o valor da época.</p>
+  </div>
+  <div class="card">
+    <div class="section-title">Chave PIX (para os alunos)</div>
+    <input type="text" data-field="pix" value="${esc(state.config.pix||DEFAULT_PIX)}" style="width:100%;padding:12px 14px;border-radius:12px;border:2px solid var(--line);background:#fff;font-weight:700;min-height:48px">
+    <p class="hint">Chave usada na tela financeira dos alunos quando o status estiver “Em Aberto”. Pode ser alterada a qualquer momento.</p>
+  </div>
+  <div class="card">
+    <div class="section-title">Reagendamento dos alunos (nuvem)</div>
+    <p class="hint" style="margin-top:0">Link fixo para enviar às alunas: <b>https://aendersaturnino.github.io/SaraSantosPilates/reagendar.html</b></p>
+    <button class="btn ghost" data-action="copy-link">📋 Copiar link do reagendamento</button>
+    <p class="hint">Status: ${cloudUser ? "Conectada como <b>"+esc(cloudUser.email)+"</b>" : "<b>Desconectada</b> — entre para publicar a agenda e receber os avisos de troca"}</p>
+    ${cloudUser
+      ? '<button class="btn secondary" data-action="cloud-logout">Sair da sincronização</button>'
+      : '<button class="btn" data-action="cloud-login">Entrar com e-mail/senha</button>'}
+    <p class="hint">O app continua funcionando normalmente mesmo sem conexão. Ao entrar, a agenda da semana atual, o status do mês e a chave PIX são publicados para as alunas, e as trocas aparecem aqui como avisos.</p>
   </div>
   <div class="card">
     <div class="section-title">Sobre o aplicativo</div>
@@ -1243,7 +1432,7 @@ function mondayOf(date){
 function addDays(date,n){ const d=new Date(date); d.setDate(d.getDate()+n); return d; }
 function agWeekKey(mon){ return `${mon.getFullYear()}-${pad2(mon.getMonth()+1)}-${pad2(mon.getDate())}`; }
 function ensureAgWeek(){ if(!agWeekMon) agWeekMon=mondayOf(new Date()); }
-function emptyAgWeek(){ return { cells:{}, closed:{}, attend:{} }; }
+function emptyAgWeek(){ return { cells:{}, closed:{}, attend:{}, changed:{} }; }
 function getAgWeek(mon){
   const key=agWeekKey(mon);
   if(!state.agenda.weeks[key]) state.agenda.weeks[key]=emptyAgWeek();
@@ -1251,6 +1440,7 @@ function getAgWeek(mon){
   if(!w.cells) w.cells={};
   if(!w.closed) w.closed={};
   if(!w.attend) w.attend={};
+  if(!w.changed || typeof w.changed!=="object" || Array.isArray(w.changed)) w.changed={};
   return w;
 }
 function agKey(d,t){ return d+"_"+t; }
@@ -1277,7 +1467,9 @@ function agWeekTitle(mon){
 function setAgendaName(d,t,line,val){
   const w=getAgWeek(agWeekMon); const k=agKey(d,t);
   if(!w.cells[k]) w.cells[k]=["","",""];
-  w.cells[k][line]=val; touch();
+  w.cells[k][line]=val;
+  if(w.changed) delete w.changed[k+"_"+line];
+  touch();
 }
 function fecharHorario(d,t){ const w=getAgWeek(agWeekMon); w.closed[agKey(d,t)]=true; touch(); render(); toast(`Horário fechado: ${AG_DAYS[d]} ${t}h.`); }
 function abrirHorarios(keys){ const w=getAgWeek(agWeekMon); keys.forEach(k=>{ delete w.closed[k]; }); touch(); render(); toast("Horário(s) reaberto(s)."); }
@@ -1383,9 +1575,12 @@ function renderAgenda(){
         let lines="";
         for(let l=0;l<3;l++){
           const st=at[l]||"";
-          const lineCls=st==="on"?" att-on":st==="off"?" att-off":"";
+          const vazia=!(typeof nm[l]==="string" && nm[l].trim());
+          const trocada=!!(w.changed && w.changed[agKey(d,t)+"_"+l]);
+          const lineCls=(st==="on"?" att-on":st==="off"?" att-off":"")+(vazia && !st?" ag-vaga":"")+(trocada?" ag-trocada":"");
           const btnCls=st==="on"?"on":st==="off"?"off":"";
-          lines+=`<div class="ag-line${lineCls}"><button class="ag-att ${btnCls}" data-action="agenda-att" data-day="${d}" data-time="${t}" data-line="${l}" title="Presença: neutro → veio → faltou" aria-label="Presença do aluno"></button><input class="ag-name" type="text" data-live="agenda-cell" data-day="${d}" data-time="${t}" data-line="${l}" value="${esc(nm[l]||"")}"></div>`;
+          const ph=vazia && !st?' placeholder="Disponível"':"";
+          lines+=`<div class="ag-line${lineCls}"><button class="ag-att ${btnCls}" data-action="agenda-att" data-day="${d}" data-time="${t}" data-line="${l}" title="Presença: neutro → veio → faltou" aria-label="Presença do aluno"></button><input class="ag-name" type="text" data-live="agenda-cell" data-day="${d}" data-time="${t}" data-line="${l}" value="${esc(nm[l]||"")}"${ph}></div>`;
         }
         body+=`<td class="ag-cell" data-day="${d}" data-time="${t}">${lines}</td>`;
       }
@@ -2318,6 +2513,15 @@ function bindEvents(){
       case "app-reload": recarregarAtualizacao(); break;
       case "backup-text": backupComoTexto(); break;
       case "import-text": await importarDeTexto(); break;
+      case "cloud-login": await cloudLogin(); break;
+      case "cloud-logout": await cloudLogout(); break;
+      case "copy-link": {
+        const link="https://aendersaturnino.github.io/SaraSantosPilates/reagendar.html";
+        let ok=false;
+        try{ if(navigator.clipboard&&navigator.clipboard.writeText){ await navigator.clipboard.writeText(link); ok=true; } }catch(e){}
+        if(!ok){ toast("Copie o link: "+link); } else toast("Link do reagendamento copiado.");
+        break;
+      }
       case "sem-prev": agWeekMon=addDays(agWeekMon,-7); render(); break;
       case "sem-next": agWeekMon=addDays(agWeekMon,7); render(); break;
       case "agenda-fechar": agendaFecharDialog(); break;
@@ -2355,6 +2559,7 @@ function bindEvents(){
     else if(f==="rec-valor"){ reformatRecValor(id); }
     else if(f==="poup-valor"){ reformatPoupValor(id); }
     else if(f==="cfg"){ setConfig(parseInt(el.dataset.dias,10), el.value); }
+    else if(f==="pix"){ state.config.pix=el.value.trim()||DEFAULT_PIX; el.value=state.config.pix; touch(); toast("Chave PIX atualizada."); }
   });
 
   app.addEventListener("input",e=>{
@@ -2406,6 +2611,7 @@ function bindEvents(){
     bindPersistFlush();
     if(!safeRender()) return;
     setSaved(true);
+    cloudInit();
     const av=document.getElementById("appVer"); if(av) av.textContent="v"+APP_VERSION;
     avisaAtualizacao();                         // avisa se a versão publicada mudou desde a última abertura
     // Limpa o marcador ?v= apenas DEPOIS da checagem: se limpar antes, o reload

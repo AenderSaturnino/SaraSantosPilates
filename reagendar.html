@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Reagendar">
+<meta name="theme-color" content="#7b4fb5">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" type="image/png" href="icon.png">
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<title>Sara Santos Pilates - Reagendamento</title>
+<style>
+  :root{
+    --bg:#e6d8f6; --surface:#fff; --ink:#2b2440; --muted:#6b6480;
+    --line:#e4dced; --brand:#7b4fb5; --brand-dark:#5e3a8c;
+    --green:#2e9e5b; --red:#e74c3c; --shadow:0 2px 10px rgba(70,40,110,.08);
+    --radius:16px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:18px;line-height:1.4;padding-bottom:env(safe-area-inset-bottom);}
+  h1,h2,h3{margin:0 0 .5em;font-weight:800;}
+  button{font-family:inherit;font-size:17px;cursor:pointer;border:none;background:none;color:inherit;}
+  input{font-family:inherit;font-size:18px;color:var(--ink);}
+  header{position:sticky;top:0;z-index:50;background:var(--brand);color:#fff;padding:calc(env(safe-area-inset-top) + 12px) 16px 12px;box-shadow:var(--shadow);}
+  .head-top{display:flex;align-items:center;gap:12px;}
+  .head-top img{width:48px;height:48px;border-radius:50%;background:#fff;object-fit:contain;padding:5px;flex:0 0 auto;}
+  .head-top .tit{font-size:22px;font-weight:800;line-height:1.15;}
+  .head-top .sub{font-size:14px;opacity:.9;}
+  main{max-width:900px;margin:0 auto;padding:16px;}
+  .card{background:var(--surface);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px;margin-bottom:14px;}
+  .btn{background:var(--brand);color:#fff;padding:14px 22px;border-radius:12px;font-weight:800;min-height:52px;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-align:center;}
+  .btn:active{transform:translateY(1px);}
+  .btn.secondary{background:#eee6f5;color:var(--brand-dark);}
+  .btn.ghost{background:transparent;color:var(--brand-dark);border:2px solid var(--line);}
+  .btn.green{background:var(--green);color:#fff;}
+  .btn[disabled]{opacity:.4;pointer-events:none;}
+  .btn.block{width:100%;}
+  .hint{font-size:15px;color:var(--muted);margin:10px 0 0;}
+  .rules{font-size:16px;line-height:1.5;}
+  .rules ul{margin:8px 0 0;padding-left:22px;}
+  .rules li{margin-bottom:6px;}
+  .search{width:100%;padding:14px 18px;border-radius:12px;border:2px solid var(--line);background:#fff;min-height:54px;}
+  .aluno-list{display:flex;flex-direction:column;gap:10px;margin-top:14px;}
+  .aluno-btn{text-align:left;background:#f7f2fd;border:2px solid var(--line);border-radius:12px;padding:14px 18px;font-size:20px;font-weight:800;min-height:54px;}
+  .aluno-btn:active{background:#eee2fb;}
+  .fin{padding:16px 18px;border-radius:14px;border:2px solid var(--line);border-left-width:8px;margin-bottom:14px;}
+  .fin.pago{background:#fdecec;border-color:var(--red);}
+  .fin.pend{background:#efe1fb;border-color:#9b59d0;}
+  .fin .lbl{font-size:15px;font-weight:700;color:var(--muted);}
+  .fin .big{font-size:28px;font-weight:900;margin:4px 0 10px;}
+  .fin.pago .big{color:#a12722;}
+  .fin.pend .big{color:#6a2f9e;}
+  table{width:100%;border-collapse:collapse;}
+  .ag-table th,.ag-table td{border:1px solid var(--line);padding:12px 10px;text-align:center;font-size:17px;background:#fff;}
+  .ag-table thead th{background:#f1e8fb;color:#120d22;font-size:15px;font-weight:800;}
+  .ag-table td:last-child{padding:8px;}
+  .ag-table .btn{padding:10px 14px;min-height:46px;font-size:15px;width:100%;}
+  .ag-table .btn.off{background:#eee6f5;color:var(--muted);}
+  .semana-label{font-size:15px;color:var(--muted);font-weight:700;margin-bottom:10px;}
+  .slots-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;}
+  .slots{min-width:620px;}
+  .slots th,.slots td{border:1px solid var(--line);padding:6px;text-align:center;background:#fff;}
+  .slots thead th{background:#f1e8fb;color:#120d22;font-size:15px;font-weight:800;padding:10px 6px;}
+  .slots th.hora{width:74px;background:#f1e8fb;font-weight:900;font-size:18px;}
+  .slot{width:100%;padding:9px 4px;border-radius:10px;background:#e9f8ec;border:2px solid #a8d9b6;color:#1c4d31;font-weight:800;min-height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;}
+  .slot small{font-size:12px;font-weight:600;opacity:.8;margin-top:2px;}
+  .slot.sel{background:#c6ff4d;border-color:#4e8b00;color:#204400;box-shadow:0 0 0 3px rgba(120,200,20,.35);}
+  .nao{color:#c9c2d4;font-size:18px;}
+  .acoes{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;}
+  .acoes .btn{flex:1 1 160px;}
+  .de-para{display:flex;flex-direction:column;gap:12px;margin:16px 0;}
+  .de-para .bloco{background:#f7f2fd;border:2px solid var(--line);border-radius:14px;padding:16px;}
+  .de-para .rot{font-size:16px;font-weight:800;color:var(--brand-dark);letter-spacing:.5px;}
+  .de-para .val{font-size:24px;font-weight:900;margin-top:4px;}
+  .top-actions{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap;}
+  #toasts{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:200;display:flex;flex-direction:column;gap:8px;width:min(92%,460px);pointer-events:none;}
+  .toast{background:#2b2440;color:#fff;padding:13px 18px;border-radius:12px;font-size:16px;font-weight:600;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.25);}
+</style>
+</head>
+<body>
+<header>
+  <div class="head-top">
+    <img src="icon.png" alt="Sara Santos Pilates">
+    <div><div class="tit">Agenda da semana</div><div class="sub">Sara Santos Pilates — Reagendamento</div></div>
+  </div>
+</header>
+<main id="app"></main>
+<div id="toasts"></div>
+<script>
+"use strict";
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyD5d2ln51WoCp6EFgFOQj3vzu4VhVRFTkw",
+  authDomain: "sarasantospilates.firebaseapp.com",
+  projectId: "sarasantospilates",
+  storageBucket: "sarasantospilates.firebasestorage.app",
+  messagingSenderId: "572095349348",
+  appId: "1:572095349348:web:169c0b1b7509b623f79571"
+};
+const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+const AG_TIMES = ["08","09","10","11","14","15","16","17","18","19","20","21"];
+const AG_DAYS = ["Segunda","Terça","Quarta","Quinta","Sexta"];
+let cloudApp=null, cloudDb=null;
+let dados=null, alunoSel=null, tela="busca", de=null, para=null, termo="", carregando=true, erroCarga="";
+function withTimeout(promise, ms){ return Promise.race([promise, new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")), ms))]); }
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function pad2(n){ return String(n).padStart(2,"0"); }
+function norm(s){ return String(s==null?"":s).normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase().replace(/\s+/g," "); }
+function mondayOf(date){ const d=new Date(date); d.setHours(0,0,0,0); const wd=(d.getDay()+6)%7; d.setDate(d.getDate()-wd); return d; }
+function addDays(date,n){ const d=new Date(date); d.setDate(d.getDate()+n); return d; }
+function agWeekKey(mon){ return `${mon.getFullYear()}-${pad2(mon.getMonth()+1)}-${pad2(mon.getDate())}`; }
+function agKey(d,t){ return d+"_"+t; }
+function nomesSlot(d,t){
+  const k=agKey(d,t), arr=dados && dados.celulas && dados.celulas[k];
+  return Array.isArray(arr) ? [0,1,2].map(i=>typeof arr[i]==="string"?arr[i].trim():"") : ["","",""];
+}
+function fechado(d,t){ return !!(dados && dados.fechados && dados.fechados[agKey(d,t)]); }
+function podeReagendar(mon,d,t,agora){
+  agora=agora||new Date();
+  const dia=addDays(mon,d);
+  const inicio=new Date(dia); inicio.setHours(Number(t),0,0,0);
+  if(inicio<=agora) return false;
+  if(t==="08"){
+    const limite=new Date(dia); limite.setDate(limite.getDate()-1); limite.setHours(22,0,0,0);
+    return agora<=limite;
+  }
+  return agora<=new Date(inicio.getTime()-60*60*1000);
+}
+function toast(msg){
+  const c=document.getElementById("toasts");
+  const el=document.createElement("div"); el.className="toast"; el.textContent=msg;
+  c.appendChild(el);
+  setTimeout(()=>{ el.style.transition="opacity .3s"; el.style.opacity="0"; setTimeout(()=>el.remove(),300); }, 2600);
+}
+function dataHora(d,t){
+  const x=addDays(mondayOf(new Date()),d);
+  return `${AG_DAYS[d]}, ${pad2(x.getDate())}/${pad2(x.getMonth()+1)} às ${t}:00`;
+}
+async function carregar(){
+  if(!cloudDb) return;
+  carregando=true; render();
+  try{
+    const snap=await withTimeout(cloudDb.collection("estudio").doc("agenda").get(), 8000);
+    if(!snap.exists){ erroCarga="A agenda ainda não foi publicada pela Sara."; carregando=false; render(); return; }
+    dados=snap.data(); erroCarga="";
+  }catch(e){ erroCarga="Não foi possível carregar a agenda. Verifique sua conexão e tente novamente."; }
+  carregando=false; render();
+}
+function renderRegras(){
+  return `<div class="card rules">
+    <h2>Regras do reagendamento</h2>
+    <ul>
+      <li>Você pode reagendar somente aulas <b>desta semana</b> (de Segunda a Sexta).</li>
+      <li>Aulas das <b>08h</b>: reagende até as <b>22h do dia anterior</b>.</li>
+      <li>Demais horários: reagende <b>até 1 hora antes</b> do início da aula.</li>
+      <li>Depois do prazo, a aula fica <b>confirmada</b> e não pode mais ser reagendada.</li>
+      <li>Escolha apenas horários <b>abertos que já tenham 1 ou 2 alunos</b>. Não oferecemos horário novo nem horário com 3 alunos.</li>
+      <li>Se você for o <b>último aluno</b> do horário antigo, ele será <b>fechado automaticamente</b>.</li>
+      <li>Se seu status estiver <b>“Em Aberto”</b>, pague usando a chave PIX da Sara.</li>
+    </ul>
+  </div>`;
+}
+function renderBusca(){
+  let lista="";
+  if(termo.length<3){
+    lista=`<p class="hint">Digite a partir do <b>3º caractere</b> do seu nome para buscar.</p>`;
+  }else{
+    const itens=(dados.alunos||[]).map((a,i)=>({a,i})).filter(x=>norm(x.a.nome).includes(termo));
+    if(!itens.length) lista=`<p class="hint">Nenhum aluno encontrado para “${esc(termo)}”. Confira a grafia ou fale com a Sara.</p>`;
+    else lista=`<div class="aluno-list">${itens.map(x=>`<button class="aluno-btn" data-acao="sel-aluno" data-i="${x.i}">${esc(x.a.nome)}</button>`).join("")}</div>`;
+  }
+  return `<div class="card">
+      <h2>Busque pelo seu nome</h2>
+      <input id="busca" class="search" type="text" autocomplete="off" placeholder="Digite seu nome" value="${esc(termo)}">
+      ${lista}
+    </div>${renderRegras()}`;
+}
+function renderFin(){
+  const pago=alunoSel.status==="PAGO";
+  return `<div class="fin ${pago?"pago":"pend"}">
+    <div class="lbl">Situação financeira — ${esc(dados.mesLabel||"Mês atual")}</div>
+    <div class="big">${pago?"✓ Pago":"Em Aberto"}</div>
+    ${pago?"":`<button class="btn" data-acao="pix">📋 Copiar chave PIX da Sara</button>`}
+    ${pago?"":`<div class="hint" style="color:#6a2f9e">Chave PIX: ${esc(dados.chavePix||"")}</div>`}
+  </div>`;
+}
+function renderAgendaAluno(){
+  const mon=mondayOf(new Date());
+  let linhas="";
+  for(let d=0; d<AG_DAYS.length; d++) for(const t of AG_TIMES){
+    if(fechado(d,t)) continue;
+    const nm=nomesSlot(d,t);
+    for(let l=0;l<3;l++){
+      if(norm(nm[l])!==norm(alunoSel.nome)) continue;
+      const pode=podeReagendar(mon,d,t);
+      const dia=addDays(mon,d);
+      linhas+=`<tr>
+        <td>${pad2(dia.getDate())}</td>
+        <td>${AG_DAYS[d]}</td>
+        <td>${t}:00</td>
+        <td><button class="btn ${pode?"":"off"}" data-acao="vagas" data-d="${d}" data-t="${t}" data-l="${l}" ${pode?"":"disabled"}>${pode?"Reagendar":"Confirmada"}</button></td>
+      </tr>`;
+    }
+  }
+  return `<div class="top-actions"><button class="btn ghost" data-acao="trocar-aluno">← Buscar outro nome</button><button class="btn ghost" data-acao="atualizar">↻ Atualizar</button></div>
+    ${renderFin()}
+    <div class="card">
+      <h2>Aluno(a) ${esc(alunoSel.nome)}, confira sua agenda</h2>
+      <div class="semana-label">Semana de ${pad2(mon.getDate())} a ${pad2(addDays(mon,4).getDate())} de ${MESES[mon.getMonth()]}</div>
+      ${linhas?`<table class="ag-table"><thead><tr><th>Dia do mês</th><th>Dia da semana</th><th>Horário</th><th>Reagendar</th></tr></thead><tbody>${linhas}</tbody></table>`:'<p class="hint">Nenhuma aula sua foi encontrada nesta semana. Se isso estiver errado, fale com a Sara.</p>'}
+    </div>${renderRegras()}`;
+}
+function renderVagas(){
+  const mon=mondayOf(new Date());
+  let head=`<tr><th class="hora">Horário</th>`;
+  for(let d=0;d<AG_DAYS.length;d++) head+=`<th>${AG_DAYS[d].toUpperCase()}-${pad2(addDays(mon,d).getDate())}</th>`;
+  head+=`</tr>`;
+  let body="";
+  for(const t of AG_TIMES){
+    body+=`<tr><th class="hora">${t}h</th>`;
+    for(let d=0;d<AG_DAYS.length;d++){
+      const nm=nomesSlot(d,t), qtd=nm.filter(Boolean).length;
+      const elegivel=!fechado(d,t) && !(de.d===d && de.t===t) && qtd>=1 && qtd<=2 && podeReagendar(mon,d,t);
+      if(!elegivel) body+=`<td><span class="nao">—</span></td>`;
+      else{
+        const sel=para && para.d===d && para.t===t;
+        body+=`<td><button class="slot${sel?" sel":""}" data-acao="sel-slot" data-d="${d}" data-t="${t}">${t}h<small>${qtd} aluno${qtd>1?"s":""}</small></button></td>`;
+      }
+    }
+    body+=`</tr>`;
+  }
+  return `<div class="top-actions"><button class="btn ghost" data-acao="voltar-agenda">← Voltar</button></div>
+    <div class="card">
+      <h2>Escolha o novo horário</h2>
+      <p class="hint" style="margin-top:0">Aluno(a) <b>${esc(alunoSel.nome)}</b> — atual: <b>${dataHora(de.d,de.t)}</b></p>
+      <p class="hint">Aparecem apenas horários abertos com 1 ou 2 alunos e dentro do prazo. Toque em um horário para selecioná-lo (fica verde-limão).</p>
+      <div class="slots-wrap"><table class="slots"><thead>${head}</thead><tbody>${body}</tbody></table></div>
+      <div class="acoes"><button class="btn ghost" data-acao="voltar-agenda">Cancelar</button><button class="btn green" data-acao="ir-confirmar" ${para?"":"disabled"}>Confirmar escolha</button></div>
+    </div>`;
+}
+function renderConfirmar(){
+  return `<div class="card" style="text-align:center">
+    <h2>Você realmente deseja reagendar seu horário</h2>
+    <div class="de-para">
+      <div class="bloco"><div class="rot">DE:</div><div class="val">${esc(dataHora(de.d,de.t))}</div></div>
+      <div class="bloco"><div class="rot">PARA:</div><div class="val">${esc(dataHora(para.d,para.t))}</div></div>
+    </div>
+    <div class="acoes"><button class="btn ghost" data-acao="voltar-vagas">Cancelar</button><button class="btn green" data-acao="confirmar">Confirmar reagendamento</button></div>
+  </div>`;
+}
+function renderPronto(){
+  return `<div class="card" style="text-align:center">
+    <h2>✓ Reagendamento confirmado!</h2>
+    <p style="font-size:21px">Aluno(a) <b>${esc(alunoSel.nome)}</b></p>
+    <div class="de-para">
+      <div class="bloco"><div class="rot">DE:</div><div class="val">${esc(dataHora(de.d,de.t))}</div></div>
+      <div class="bloco"><div class="rot">PARA:</div><div class="val">${esc(dataHora(para.d,para.t))}</div></div>
+    </div>
+    <button class="btn block" data-acao="voltar-agenda">Voltar à minha agenda</button>
+  </div>`;
+}
+function render(){
+  const app=document.getElementById("app");
+  if(carregando){ app.innerHTML=`<div class="card">Carregando agenda...</div>`; return; }
+  if(erroCarga){ app.innerHTML=`<div class="card"><h2>Atenção</h2><p>${esc(erroCarga)}</p><button class="btn" data-acao="atualizar">Tentar novamente</button></div>${renderRegras()}`; return; }
+  if(!dados){ app.innerHTML=`<div class="card">Agenda indisponível.</div>`; return; }
+  if(tela==="busca") app.innerHTML=renderBusca();
+  else if(tela==="agenda") app.innerHTML=renderAgendaAluno();
+  else if(tela==="vagas") app.innerHTML=renderVagas();
+  else if(tela==="confirmar") app.innerHTML=renderConfirmar();
+  else if(tela==="pronto") app.innerHTML=renderPronto();
+  const inp=document.getElementById("busca");
+  if(inp){ inp.focus(); inp.setSelectionRange(inp.value.length,inp.value.length); }
+}
+async function copiarPix(){
+  const chave=String((dados && dados.chavePix)||"").trim();
+  if(!chave){ toast("Chave PIX não informada. Fale com a Sara."); return; }
+  let ok=false;
+  try{
+    if(navigator.clipboard && navigator.clipboard.writeText){ await navigator.clipboard.writeText(chave); ok=true; }
+  }catch(e){}
+  if(!ok){
+    try{
+      const ta=document.createElement("textarea"); ta.value=chave; ta.style.position="fixed"; ta.style.opacity="0";
+      document.body.appendChild(ta); ta.select(); ok=document.execCommand("copy"); ta.remove();
+    }catch(e){}
+  }
+  toast(ok ? "Chave PIX copiada: "+chave : "Chave PIX da Sara: "+chave);
+}
+async function confirmarTroca(){
+  const ref=cloudDb.collection("estudio").doc("agenda");
+  const mon=mondayOf(new Date());
+  const deLabel=`${AG_DAYS[de.d]} ${de.t}h`, paraLabel=`${AG_DAYS[para.d]} ${para.t}h`;
+  try{
+    await withTimeout(cloudDb.runTransaction(async tx=>{
+      const snap=await tx.get(ref);
+      if(!snap.exists) throw new Error("A agenda não está disponível agora. Tente novamente.");
+      const rd=snap.data();
+      if(rd.semanaKey!==agWeekKey(mon)) throw new Error("A agenda mudou de semana. Recarregue a página.");
+      const celulas=JSON.parse(JSON.stringify(rd.celulas||{}));
+      const fechados=JSON.parse(JSON.stringify(rd.fechados||{}));
+      const sk=agKey(de.d,de.t), dk=agKey(para.d,para.t);
+      if(fechados[sk] || fechados[dk]) throw new Error("Um dos horários foi fechado. Escolha outro horário.");
+      const src=Array.isArray(celulas[sk])?celulas[sk]:["","",""];
+      const dst=Array.isArray(celulas[dk])?celulas[dk]:["","",""];
+      const idx=src.findIndex(x=>norm(x)===norm(alunoSel.nome));
+      if(idx<0) throw new Error("Seu nome não está mais nesse horário. Recarregue a página.");
+      const livres=[0,1,2].filter(i=>!dst[i]||!String(dst[i]).trim());
+      if(!livres.length) throw new Error("O horário escolhido acabou de ficar cheio. Escolha outro.");
+      src[idx]=""; dst[livres[0]]=alunoSel.nome;
+      celulas[sk]=src; celulas[dk]=dst;
+      const fechou=src.every(x=>!x||!String(x).trim());
+      if(fechou) fechados[sk]=true;
+      tx.update(ref,{ celulas, fechados, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() });
+      const notifs=cloudDb.collection("notificacoes");
+      tx.set(notifs.doc(),{ tipo:"troca", texto:`O aluno(a) ${alunoSel.nome} mudou seu horário de ${deLabel} para ${paraLabel}`, criadoEm: firebase.firestore.FieldValue.serverTimestamp() });
+      if(fechou) tx.set(notifs.doc(),{ tipo:"fechamento", texto:`O horário ${deLabel} foi fechado automaticamente: o último aluno (${alunoSel.nome}) reagendou para ${paraLabel}, não restou nenhum aluno nesse horário.`, criadoEm: firebase.firestore.FieldValue.serverTimestamp() });
+    }), 8000);
+    tela="pronto"; render();
+  }catch(e){
+    toast(e && e.message ? e.message : "Não foi possível concluir o reagendamento.");
+    await carregar();
+    tela="agenda"; render();
+  }
+}
+document.getElementById("app").addEventListener("input",e=>{
+  if(e.target.id!=="busca") return;
+  termo=e.target.value; render();
+});
+document.getElementById("app").addEventListener("click",async e=>{
+  const b=e.target.closest("[data-acao]"); if(!b) return;
+  switch(b.dataset.acao){
+    case "sel-aluno":{
+      const a=(dados.alunos||[])[Number(b.dataset.i)];
+      if(!a) return;
+      alunoSel=a; tela="agenda"; render(); break;
+    }
+    case "trocar-aluno": alunoSel=null; de=null; para=null; tela="busca"; render(); break;
+    case "atualizar": await carregar(); break;
+    case "pix": await copiarPix(); break;
+    case "vagas":
+      de={ d:Number(b.dataset.d), t:b.dataset.t, l:Number(b.dataset.l) };
+      para=null; tela="vagas"; render(); break;
+    case "sel-slot":
+      para={ d:Number(b.dataset.d), t:b.dataset.t }; render(); break;
+    case "ir-confirmar": if(para){ tela="confirmar"; render(); } break;
+    case "voltar-agenda": para=null; tela="agenda"; await carregar(); break;
+    case "voltar-vagas": para=null; tela="vagas"; render(); break;
+    case "confirmar": await confirmarTroca(); break;
+  }
+});
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="visible" && dados && tela!=="pronto") carregar();
+});
+(async function boot(){
+  try{
+    if(typeof firebase==="undefined"){ erroCarga="Sem conexão com a internet para carregar a agenda."; carregando=false; render(); return; }
+    cloudApp=firebase.apps.length?firebase.app():firebase.initializeApp(FIREBASE_CONFIG);
+    cloudDb=cloudApp.firestore();
+    await carregar();
+  }catch(e){ erroCarga="Não foi possível iniciar o reagendamento."; carregando=false; render(); }
+})();
+</script>
+</body>
+</html>
