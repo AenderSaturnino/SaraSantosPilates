@@ -296,6 +296,21 @@
   .es-form.es-edit .mlbl{color:#8a7200;}
   .es-form.es-edit .es-chip:not(.sel){background:#fdf3c0;border-color:#e0c400;color:#6b5b00;}
 
+  .notas-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;}
+  .notas-head .section-title{margin:0;}
+  .nota-row{display:flex;align-items:flex-start;gap:10px;padding:12px 0;border-bottom:1px solid var(--line);}
+  .nota-row:last-child{border-bottom:none;padding-bottom:0;}
+  .nota-texto{flex:1;min-width:0;font-size:16px;line-height:1.45;color:var(--ink);white-space:pre-wrap;word-break:break-word;cursor:pointer;background:none;border:none;text-align:left;padding:0;font-family:inherit;}
+  .nota-texto:hover{text-decoration:underline;text-decoration-color:#c9b7e2;}
+  .nota-acoes{display:flex;gap:8px;flex:0 0 auto;}
+  .nota-icon-btn{width:40px;height:40px;border-radius:10px;border:2px solid var(--line);background:#fff;font-size:18px;display:flex;align-items:center;justify-content:center;cursor:pointer;}
+  .nota-icon-btn:active{transform:translateY(1px);}
+  .nota-icon-btn.del{color:#b0302a;border-color:#f0caca;background:#fff8f8;}
+  .nota-read{position:relative;font-size:17px;line-height:1.6;color:var(--ink);white-space:pre-wrap;word-break:break-word;max-height:55vh;overflow:auto;padding:44px 4px 0 0;}
+  .modal textarea{width:100%;padding:13px;border-radius:12px;border:2px solid var(--line);min-height:180px;margin-top:12px;font-size:17px;font-family:inherit;color:var(--ink);resize:vertical;line-height:1.45;}
+  .modal .modal-x{position:absolute;top:10px;right:10px;width:40px;height:40px;border-radius:10px;border:2px solid var(--line);background:#fff;font-size:22px;line-height:1;font-weight:700;color:var(--muted);display:flex;align-items:center;justify-content:center;cursor:pointer;}
+  .modal:has(.modal-x){position:relative;}
+
   /* ===== Reminder (backup) ===== */
   .reminder{border-radius:12px;padding:11px 14px;margin-bottom:12px;font-size:14px;line-height:1.4;border:1.5px solid var(--line);}
   .reminder.warn{background:#fff7e6;border-color:#f0c675;color:#7a5200;}
@@ -340,7 +355,7 @@ const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Ag
 const FORMAS = [["","—"],["PIX","PIX"],["DINHEIRO","Dinheiro"],["CARTAO","Cartão"]];
 const DEFAULT_CONFIG = {1:12000, 2:18000, 3:22000, 4:33000};
 const START_YEAR = 2026;
-const APP_VERSION = "3.7.7";
+const APP_VERSION = "3.7.8";
 const APP_BUILD = "29/12/2026";
 const AG_TIMES = ["08","09","10","11","14","15","16","17","18","19","20","21"];
 const AG_DAYS = ["Segunda","Terça","Quarta","Quinta","Sexta"];
@@ -416,7 +431,7 @@ function dbSet(key,val){
 /* ---------- State ---------- */
 function emptyMonth(){ return { alunos:[], receitasExtras:[], despesas:[], poupanca:[] }; }
 function emptyYear(){ return { meses: Array.from({length:12}, emptyMonth) }; }
-function initState(){ state = { meta:{lastBackup:null,lastAutoBackup:null}, config:{...DEFAULT_CONFIG}, anos:{ [START_YEAR]: emptyYear() }, agenda:{weeks:{}}, listaEspera:[] }; }
+function initState(){ state = { meta:{lastBackup:null,lastAutoBackup:null}, config:{...DEFAULT_CONFIG}, anos:{ [START_YEAR]: emptyYear() }, agenda:{weeks:{}}, listaEspera:[], notas:[] }; }
 function ensureShape(){
   if(!state) initState();
   if(!state.meta || typeof state.meta!=="object") state.meta = {};
@@ -446,6 +461,16 @@ function ensureShape(){
         .map(x=>({d:Number(x.d)||0, t:txtOuVazio(x.t)}));
       return e;
     });
+  if(!Array.isArray(state.notas)) state.notas=[];
+  state.notas = state.notas
+    .filter(n=>n && typeof n==="object" && !Array.isArray(n))
+    .map(n=>{
+      if(!n.id) n.id=uid();
+      n.texto=String(n.texto==null?"":n.texto).slice(0,5000);
+      if(typeof n.criadoEm!=="string") n.criadoEm=new Date().toISOString();
+      return n;
+    })
+    .filter(n=>n.texto.trim().length>0);
   if(!state.agenda || typeof state.agenda!=="object") state.agenda={weeks:{}};
   if(!state.agenda.weeks || typeof state.agenda.weeks!=="object" || Array.isArray(state.agenda.weeks)) state.agenda.weeks={};
   for(const key of Object.keys(state.agenda.weeks)){
@@ -1729,6 +1754,23 @@ function mascaraTelefone(val){
 }
 function horarioLabel(x){ return `${DIA_CURTO[x.d]} ${x.t}h`; }
 
+function notaPreview(texto){
+  const t=String(texto||"");
+  return t.length>500 ? t.slice(0,500)+"..." : t;
+}
+function notasListHTML(){
+  const list = Array.isArray(state.notas)?state.notas:[];
+  if(!list.length) return '<div class="hint">Nenhuma anotação cadastrada.</div>';
+  return list.map(n=>{
+    return `<div class="nota-row">
+      <button class="nota-texto" data-action="nota-open" data-nota-id="${n.id}" title="Abrir anotação">${esc(notaPreview(n.texto))}</button>
+      <div class="nota-acoes">
+        <button class="nota-icon-btn" data-action="nota-edit" data-nota-id="${n.id}" title="Editar anotação" aria-label="Editar anotação">✏️</button>
+        <button class="nota-icon-btn del" data-action="nota-del" data-nota-id="${n.id}" title="Excluir anotação" aria-label="Excluir anotação">🗑️</button>
+      </div>
+    </div>`;
+  }).join("");
+}
 function renderEspera(){
   if(!esperaForm) esperaForm = {nome:"", telefone:"", horarios:[]};
   const editando=!!esperaEditId;
@@ -1750,12 +1792,19 @@ function renderEspera(){
   <div class="card">
     <div class="section-title">Lista de espera</div>
     <div class="toolbar" id="esToolbar">
-      <button class="btn secondary" data-action="es-edit" ${esperaSelId?"":"disabled"} title="Editar selecionado">✏ Editar</button>
-      <button class="btn danger" data-action="es-del" ${esperaSelId?"":"disabled"} title="Excluir selecionado">🗑 Excluir</button>
+      <button class="btn secondary" data-action="es-edit" ${esperaSelId?"":"disabled"} title="Editar selecionado">✏️ Editar</button>
+      <button class="btn danger" data-action="es-del" ${esperaSelId?"":"disabled"} title="Excluir selecionado">🗑️ Excluir</button>
       <button class="btn secondary" data-action="es-up" ${esperaSelId?"":"hidden"} title="Subir selecionado">⬆ Subir</button>
       <button class="btn secondary" data-action="es-down" ${esperaSelId?"":"hidden"} title="Descer selecionado">⬇ Descer</button>
     </div>
     <div id="esList">${esListHTML()}</div>
+  </div>
+  <div class="card">
+    <div class="notas-head">
+      <div class="section-title">Lista de Anotações</div>
+      <button class="btn secondary" data-action="nota-add">+ Adicionar Nota</button>
+    </div>
+    <div id="notasList">${notasListHTML()}</div>
   </div>`;
 }
 
@@ -1921,6 +1970,47 @@ async function esDel(){
   touch(); toast("Aluno removido da lista de espera.");
   renderEsperaRefresh();
 }
+function notaAdd(){
+  modalForm(`<h3>Nova anotação</h3>
+    <textarea id="notaTexto" maxlength="5000" placeholder="Escreva sua anotação"></textarea>
+    <div class="hint" style="margin-top:8px">Máximo de 5000 caracteres.</div>
+    <div class="modal-actions"><button class="btn ghost" data-mres="null">Cancelar</button><button class="btn" data-mres="ok">Confirmar</button></div>`).then(r=>{
+    if(!r || r.res!=="ok") return;
+    const texto=String((r.form.notaTexto||"")).trim();
+    if(!texto){ toast("Digite uma anotação."); return; }
+    if(!Array.isArray(state.notas)) state.notas=[];
+    state.notas.push({id:uid(), texto:texto.slice(0,5000), criadoEm:new Date().toISOString()});
+    touch();
+    const l=document.getElementById("notasList"); if(l) l.innerHTML=notasListHTML(); else render();
+    toast("Anotação adicionada.");
+  });
+}
+async function notaEdit(id){
+  const n=(state.notas||[]).find(x=>x.id===id); if(!n) return;
+  const r=await modalForm(`<h3>Editar anotação</h3>
+    <textarea id="notaTexto" maxlength="5000">${esc(n.texto)}</textarea>
+    <div class="hint" style="margin-top:8px">Máximo de 5000 caracteres.</div>
+    <div class="modal-actions"><button class="btn ghost" data-mres="null">Cancelar</button><button class="btn" data-mres="ok">Confirmar</button></div>`);
+  if(!r || r.res!=="ok") return;
+  const texto=String((r.form.notaTexto||"")).trim();
+  if(!texto){ toast("A anotação não pode ficar vazia."); return; }
+  n.texto=texto.slice(0,5000);
+  touch();
+  const l=document.getElementById("notasList"); if(l) l.innerHTML=notasListHTML(); else render();
+  toast("Edição confirmada.");
+}
+async function notaDel(id){
+  const n=(state.notas||[]).find(x=>x.id===id); if(!n) return;
+  if(!await confirmDialog("Deseja realmente excluir esta anotação?")) return;
+  state.notas=(state.notas||[]).filter(x=>x.id!==id);
+  touch();
+  const l=document.getElementById("notasList"); if(l) l.innerHTML=notasListHTML(); else render();
+  toast("Anotação excluída.");
+}
+function notaOpen(id){
+  const n=(state.notas||[]).find(x=>x.id===id); if(!n) return;
+  modal(`<div class="modal-read"><button class="modal-x" data-mres="null" aria-label="Fechar">×</button><div class="nota-read">${esc(n.texto)}</div></div>`);
+}
 function esMove(dir){
   const list=state.listaEspera||[];
   const i=list.findIndex(x=>x.id===esperaSelId);
@@ -2022,7 +2112,7 @@ function modalForm(html){
     const ov=document.createElement("div"); ov.className="overlay"; ov.innerHTML=`<div class="modal">${html}</div>`;
     document.body.appendChild(ov);
     const done=v=>{
-      const form={}; ov.querySelectorAll("select[id],input[id]").forEach(el=>{ form[el.id]=el.value; });
+      const form={}; ov.querySelectorAll("select[id],input[id],textarea[id]").forEach(el=>{ form[el.id]=el.value; });
       ov.remove(); resolve({res:v, form});
     };
     ov.addEventListener("click",e=>{ if(e.target===ov) done(null); });
@@ -2642,6 +2732,10 @@ function bindEvents(){
       case "es-add": esAdd(); break;
       case "es-edit": esEdit(); break;
       case "es-del": esDel(); break;
+      case "nota-add": notaAdd(); break;
+      case "nota-edit": notaEdit(el.dataset.notaId); break;
+      case "nota-del": notaDel(el.dataset.notaId); break;
+      case "nota-open": notaOpen(el.dataset.notaId); break;
       case "es-up": esMove(-1); break;
       case "es-down": esMove(+1); break;
       case "es-row": esSelectRow(el.dataset.esId); break;
