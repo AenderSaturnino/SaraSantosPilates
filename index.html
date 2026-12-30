@@ -338,7 +338,7 @@ const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Ag
 const FORMAS = [["","—"],["PIX","PIX"],["DINHEIRO","Dinheiro"],["CARTAO","Cartão"]];
 const DEFAULT_CONFIG = {1:12000, 2:18000, 3:22000, 4:33000};
 const START_YEAR = 2026;
-const APP_VERSION = "3.7.3";
+const APP_VERSION = "3.7.4";
 const APP_BUILD = "29/12/2026";
 const AG_TIMES = ["08","09","10","11","14","15","16","17","18","19","20","21"];
 const AG_DAYS = ["Segunda","Terça","Quarta","Quinta","Sexta"];
@@ -1513,6 +1513,24 @@ function setAgendaName(d,t,line,val){
   if(w.changed) delete w.changed[k+"_"+line];
   touch();
 }
+function atualizaAvisoNomeLinha(inp){
+  if(!inp || !inp.classList || !inp.classList.contains("ag-name")) return;
+  const line=inp.closest(".ag-line"); if(!line) return;
+  const nome=String(inp.value||"").trim();
+  const financeiros=(m().alunos||[]).map(a=>normCloud(a.nome)).filter(Boolean);
+  const divergente=!!nome && !financeiros.includes(normCloud(nome));
+  line.classList.toggle("ag-divergente", divergente);
+  let tri=line.querySelector(".ag-warn-tri");
+  if(divergente && !tri){
+    tri=document.createElement("span");
+    tri.className="ag-warn-tri";
+    tri.title="Nome não encontrado na lista financeira";
+    tri.textContent="⚠";
+    inp.parentNode.insertBefore(tri,inp);
+  }else if(!divergente && tri){
+    tri.remove();
+  }
+}
 function fecharHorario(d,t){ const w=getAgWeek(agWeekMon); w.closed[agKey(d,t)]=true; touch(); render(); toast(`Horário fechado: ${AG_DAYS[d]} ${t}h.`); }
 function abrirHorarios(keys){ const w=getAgWeek(agWeekMon); keys.forEach(k=>{ delete w.closed[k]; }); touch(); render(); toast("Horário(s) reaberto(s)."); }
 
@@ -2618,7 +2636,7 @@ function bindEvents(){
     else if(k==="rec-valor"){ setRecValorLive(id, el.value); }
     else if(k==="poup-desc"){ setPoupDescLive(id, el.value); }
     else if(k==="poup-valor"){ setPoupValorLive(id, el.value); }
-    else if(k==="agenda-cell"){ setAgendaName(parseInt(el.dataset.day,10), el.dataset.time, parseInt(el.dataset.line,10), el.value); }
+    else if(k==="agenda-cell"){ setAgendaName(parseInt(el.dataset.day,10), el.dataset.time, parseInt(el.dataset.line,10), el.value); atualizaAvisoNomeLinha(el); }
     else if(k==="es-nome"){ if(!esperaForm) esperaForm={nome:"",telefone:"",horarios:[]}; esperaForm.nome=el.value; esSetErr("nome",""); }
     else if(k==="es-tel"){ const m2=mascaraTelefone(el.value); if(el.value!==m2) el.value=m2; esperaForm.telefone=m2; esSetErr("telefone",""); }
   });
@@ -2636,6 +2654,7 @@ function bindEvents(){
     const line=inp.closest(".ag-line"); if(line) line.classList.add("ag-hl-line");
   });
   app.addEventListener("focusout",e=>{
+    atualizaAvisoNomeLinha(e.target);
     const tbl=document.querySelector(".ag-table"); if(!tbl) return;
     const to=e.relatedTarget;
     if(to && tbl.contains(to)) return;   // ainda dentro da tabela
