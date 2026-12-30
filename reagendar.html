@@ -314,7 +314,7 @@ async function confirmarTroca(){
       if(fechou) fechados[sk]=true;
       tx.update(ref,{ celulas, fechados, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() });
       const notifs=cloudDb.collection("notificacoes");
-      tx.set(notifs.doc(),{ tipo:"troca", texto:`O aluno(a) ${alunoSel.nome} mudou seu horário de ${deLabel} para ${paraLabel}`, criadoEm: firebase.firestore.FieldValue.serverTimestamp() });
+      tx.set(notifs.doc(),{ tipo:"troca", texto:`O aluno(a) ${alunoSel.nome} mudou seu horário de ${deLabel} para ${paraLabel}`, criadoEm: firebase.firestore.FieldValue.serverTimestamp(), nome: alunoSel.nome, de: `${sk}_${idx}`, para: `${dk}_${livres[0]}`, fechou: !!fechou });
       if(fechou) tx.set(notifs.doc(),{ tipo:"fechamento", texto:`O horário ${deLabel} foi fechado automaticamente: o último aluno (${alunoSel.nome}) reagendou para ${paraLabel}, não restou nenhum aluno nesse horário.`, criadoEm: firebase.firestore.FieldValue.serverTimestamp() });
     }), 8000);
     tela="pronto"; render();

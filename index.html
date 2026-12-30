@@ -258,6 +258,7 @@
   .ag-line.ag-vaga .ag-name::placeholder{color:rgba(90,90,90,.75);font-weight:600;}
   .ag-line.ag-trocada{background:#fff0cc;}
   .ag-line.ag-trocada .ag-name{font-weight:800;}
+  .ag-line.ag-vaga.ag-trocada{background:#e9f8ec;}
   .ag-line.ag-divergente .ag-name{color:var(--red);font-weight:800;}
   .ag-warn-tri{flex:0 0 auto;font-size:14px;line-height:1;margin:0 2px 0 0;}
   .modal select{width:100%;padding:12px;border-radius:12px;border:2px solid var(--line);min-height:48px;margin-top:6px;font-size:16px;background:#fff;}
@@ -338,7 +339,7 @@ const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Ag
 const FORMAS = [["","—"],["PIX","PIX"],["DINHEIRO","Dinheiro"],["CARTAO","Cartão"]];
 const DEFAULT_CONFIG = {1:12000, 2:18000, 3:22000, 4:33000};
 const START_YEAR = 2026;
-const APP_VERSION = "3.7.4";
+const APP_VERSION = "3.7.5";
 const APP_BUILD = "29/12/2026";
 const AG_TIMES = ["08","09","10","11","14","15","16","17","18","19","20","21"];
 const AG_DAYS = ["Segunda","Terça","Quarta","Quinta","Sexta"];
@@ -1238,16 +1239,6 @@ async function cloudLogin(){
 async function cloudLogout(){
   try{ await cloudAuth.signOut(); toast("Sincronização desconectada."); }catch(e){}
 }
-function cloudNormalizeAgenda(rd){
-  const celulas={}, fechados={};
-  for(const [k,arr] of Object.entries(rd.celulas||{})){
-    const mm=/^([0-4])_(\d{2})$/.exec(k);
-    if(!mm || !AG_TIMES.includes(mm[2]) || !Array.isArray(arr)) continue;
-    celulas[k]=[0,1,2].map(i=>typeof arr[i]==="string"?arr[i].trim():"");
-  }
-  for(const k of Object.keys(rd.fechados||{})) if(rd.fechados[k]) fechados[k]=true;
-  return {celulas, fechados};
-}
 function normCloud(s){ return String(s==null?"":s).normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase().replace(/\s+/g," "); }
 function statusEmOutrosMeses(nome){
   const alvo=normCloud(nome);
@@ -1308,82 +1299,123 @@ function cloudSnapshot(){
     atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
   };
 }
-function cloudApplyRemote(rd,norm){
-  const w=getAgWeek(mondayOf(new Date()));
-  const changed={};
-  for(const [k,arr] of Object.entries(norm.celulas)){
-    const old=Array.isArray(w.cells[k])?w.cells[k]:["","",""];
-    for(let l=0;l<3;l++){
-      if(arr[l] && (old[l]||"").trim()!==arr[l]) changed[k+"_"+l]=true;
-    }
+function cloudNormalizeAgenda(rd){
+  const celulas={}, fechados={};
+  for(const [k,arr] of Object.entries((rd&&rd.celulas)||{})){
+    const mm=/^([0-4])_(\d{2})$/.exec(k);
+    if(!mm || !AG_TIMES.includes(mm[2]) || !Array.isArray(arr)) continue;
+    celulas[k]=[0,1,2].map(i=>typeof arr[i]==="string"?arr[i].trim():"");
   }
-  w.cells=norm.celulas; w.closed=norm.fechados; w.changed=changed;
-  if(view==="agenda") render();
+  for(const k of Object.keys((rd&&rd.fechados)||{})) if(rd.fechados[k]) fechados[k]=true;
+  return {celulas, fechados};
 }
-async function cloudShowNotifications(){
+function cloudDeltaJaAplicado(d){
+  const mm=/^([0-4])_(\d{2})_([0-2])$/.exec(d.de||"");
+  const mp=/^([0-4])_(\d{2})_([0-2])$/.exec(d.para||"");
+  if(!mm || !mp) return false;
+  const w=getAgWeek(mondayOf(new Date()));
+  const src=agNames(w,+mm[1],mm[2]);
+  const dst=agNames(w,+mp[1],mp[2]);
+  const nome=normCloud(d.nome||"");
+  const origemLimpa=!nome || normCloud(src[+mm[3]])!==nome;
+  const noDestino=!nome || dst.some(x=>normCloud(x)===nome);
+  return origemLimpa && noDestino;
+}
+function cloudAplicarDelta(d){
+  if(d.tipo!=="troca") return false;
+  const mm=/^([0-4])_(\d{2})_([0-2])$/.exec(d.de||"");
+  const mp=/^([0-4])_(\d{2})_([0-2])$/.exec(d.para||"");
+  if(!mm || !mp) return false;
+  const de={d:+mm[1],t:mm[2],l:+mm[3]}, para={d:+mp[1],t:mp[2],l:+mp[3]};
+  const w=getAgWeek(mondayOf(new Date()));
+  const dk=agKey(de.d,de.t), pk=agKey(para.d,para.t);
+  const src=agNames(w,de.d,de.t).slice(), dst=agNames(w,para.d,para.t).slice();
+  if(d.nome && normCloud(src[de.l])!==normCloud(d.nome)) return false;
+  const nome=String(src[de.l]||"").trim() || String(d.nome||"").trim();
+  if(!nome) return false;
+  const jaNoDestino=dst.some(x=>normCloud(x)===normCloud(nome));
+  const aindaNaOrigem=normCloud(src[de.l])===normCloud(nome);
+  if(jaNoDestino && !aindaNaOrigem){
+    if(d.fechou && src.every(x=>!String(x||"").trim())) w.closed[dk]=true;
+    return false;
+  }
+  if(!aindaNaOrigem && !jaNoDestino) return false;
+  src[de.l]="";
+  if(!jaNoDestino){
+    const livre=dst.findIndex(x=>!String(x||"").trim());
+    if(livre<0) return false;
+    dst[livre]=nome;
+    if(!w.changed || typeof w.changed!=="object") w.changed={};
+    delete w.changed[dk+"_"+de.l];
+    w.changed[pk+"_"+livre]=true;
+  }else{
+    if(!w.changed || typeof w.changed!=="object") w.changed={};
+    delete w.changed[dk+"_"+de.l];
+  }
+  w.cells[dk]=src; w.cells[pk]=dst;
+  if(d.fechou && src.every(x=>!String(x||"").trim())) w.closed[dk]=true;
+  if(view==="agenda") render();
+  return true;
+}
+async function cloudProcessNotificacoes(){
   if(cloudNotifBusy) return;
   cloudNotifBusy=true;
+  let oldFormat=false;
   try{
     const docs=await withTimeout(cloudDb.collection("notificacoes").orderBy("criadoEm").get(), 6000);
     for(const doc of docs.docs){
       const d=doc.data();
       if(!d || !d.texto) continue;
+      const temDelta=!!(d.de && d.para && d.tipo==="troca");
+      let mudou=false, ja=false;
+      if(temDelta){
+        cloudApplying=true;
+        try{ ja=cloudDeltaJaAplicado(d); mudou=!ja && cloudAplicarDelta(d); }
+        finally{ cloudApplying=false; }
+        if(mudou) touch();
+      }else if(d.tipo==="troca"){
+        oldFormat=true;
+      }
       await modal(`<h3>${d.tipo==="fechamento"?"Horário fechado":"Aviso de reagendamento"}</h3>
         <p style="font-size:18px;line-height:1.5">${esc(d.texto)}</p>
         <div class="modal-actions"><button class="btn" data-mres="ok">OK</button></div>`);
-      try{ await withTimeout(doc.ref.delete(), 4000); }catch(e){ console.warn("Falha ao remover aviso:", e); }
+      const podeApagar=!temDelta || mudou || ja;
+      if(podeApagar){
+        try{ await withTimeout(doc.ref.delete(), 4000); }catch(e){ console.warn("Falha ao remover aviso:", e); }
+      }
     }
   }catch(e){ console.warn("Não foi possível ler avisos:", e); }
   finally{ cloudNotifBusy=false; }
+  return oldFormat;
 }
 async function cloudSync(){
   if(!cloudReady || !cloudDb || !cloudUser || cloudSyncing || !storageReady || !state) return;
   cloudSyncing=true;
   try{
+    const oldFormat=await cloudProcessNotificacoes();
     const ref=cloudDb.collection("estudio").doc("agenda");
     const remote=await withTimeout(ref.get(), 6000);
     const rd=remote.exists?remote.data():null;
     const semanaAtual=agWeekKey(mondayOf(new Date()));
-    const lp=state.cloud.lastPublished||null;
-    let houveTroca=false;
-    if(rd && rd.semanaKey===semanaAtual){
-      const norm=cloudNormalizeAgenda(rd);
-      const agora=JSON.stringify(norm);
-      const antes=(lp && lp.semanaKey===semanaAtual) ? JSON.stringify({celulas:lp.celulas, fechados:lp.fechados}) : null;
-      if(antes!==null && antes!==agora){
-        cloudApplying=true;
-        try{
-          cloudApplyRemote(rd,norm);
-          state.cloud.lastPublished={semanaKey:semanaAtual, celulas:norm.celulas, fechados:norm.fechados};
-          touch();
-        }finally{ cloudApplying=false; }
-        houveTroca=true;
-      }else if(antes===null){
-        state.cloud.lastPublished={semanaKey:semanaAtual, celulas:norm.celulas, fechados:norm.fechados};
-      }
-    }
-    if(houveTroca) await cloudShowNotifications();
-    if(!rd || cloudPublishPending || (rd.semanaKey!==semanaAtual)){
-      const snap=cloudSnapshot();
-      const antesRemote=rd ? JSON.stringify(cloudNormalizeAgenda(rd)) : null;
-      const ok=await withTimeout(cloudDb.runTransaction(async tx=>{
-        const doc=await tx.get(ref);
-        if(doc.exists && antesRemote!==null){
-          const atual=JSON.stringify(cloudNormalizeAgenda(doc.data()));
-          if(atual!==antesRemote) return false;
-        }
-        tx.set(ref,snap);
-        return true;
-      }), 6000);
-      if(ok){
-        cloudPublishPending=false;
-        cloudApplying=true;
-        try{
-          state.cloud.lastPublished={semanaKey:snap.semanaKey, celulas:snap.celulas, fechados:snap.fechados};
-          touch();
-        }finally{ cloudApplying=false; }
-      }
-      await cloudShowNotifications();
+    const localSnap=cloudSnapshot();
+    const localNorm={celulas:localSnap.celulas, fechados:localSnap.fechados};
+    const remoteNorm=rd ? cloudNormalizeAgenda(rd) : null;
+    const remotoDiferente=!!remoteNorm && JSON.stringify(remoteNorm)!==JSON.stringify(localNorm);
+    if(!rd || rd.semanaKey!==semanaAtual){
+      await withTimeout(ref.set(localSnap), 6000);
+      cloudPublishPending=false;
+    }else if(cloudPublishPending || (oldFormat && remotoDiferente)){
+      await withTimeout(ref.set(localSnap), 6000);
+      cloudPublishPending=false;
+    }else if(remotoDiferente){
+      cloudApplying=true;
+      try{
+        const w=getAgWeek(mondayOf(new Date()));
+        w.cells=remoteNorm.celulas; w.closed=remoteNorm.fechados;
+        if(!w.changed || typeof w.changed!=="object") w.changed={};
+        touch();
+      }finally{ cloudApplying=false; }
+      if(view==="agenda") render();
     }
   }catch(e){ console.warn("Sincronização cloud falhou:", e); }
   finally{ cloudSyncing=false; }
@@ -1517,6 +1549,14 @@ function atualizaAvisoNomeLinha(inp){
   if(!inp || !inp.classList || !inp.classList.contains("ag-name")) return;
   const line=inp.closest(".ag-line"); if(!line) return;
   const nome=String(inp.value||"").trim();
+  const att=line.querySelector(".ag-att");
+  const neutro=!att || (!att.classList.contains("on") && !att.classList.contains("off"));
+  const vazia=!nome && neutro;
+  const w=getAgWeek(agWeekMon);
+  const trocada=!!(w.changed && w.changed[agKey(inp.dataset.day,inp.dataset.time)+"_"+inp.dataset.line]);
+  line.classList.toggle("ag-vaga", vazia);
+  line.classList.toggle("ag-trocada", trocada);
+  if(vazia) inp.setAttribute("placeholder","Disponível"); else inp.removeAttribute("placeholder");
   const financeiros=(m().alunos||[]).map(a=>normCloud(a.nome)).filter(Boolean);
   const divergente=!!nome && !financeiros.includes(normCloud(nome));
   line.classList.toggle("ag-divergente", divergente);
