@@ -175,7 +175,7 @@ function renderRegras(){
 }
 function listaBuscaHTML(){
   const q=norm(termo);
-  if(q.length<3) return `<p class="hint">Digite seu primeiro nome e tenha acesso a sua agenda.</p>`;
+  if(q.length<3) return `<p class="hint">Digite seu nome e tenha acesso a sua agenda.</p>`;
   const itens=(dados.alunos||[]).map((a,i)=>({a,i})).filter(x=>norm(x.a.nome).includes(q));
   if(!itens.length) return `<p class="hint">Nenhum aluno encontrado para “${esc(termo)}”. Confira a grafia ou fale com a Sara.</p>`;
   return `<div class="aluno-list">${itens.map(x=>`<button class="aluno-btn" data-acao="sel-aluno" data-i="${x.i}">${esc(x.a.nome)}</button>`).join("")}</div>`;
@@ -332,7 +332,7 @@ async function confirmarTroca(){
       if(fechou) fechados[sk]=true;
       tx.update(ref,{ celulas, fechados, atualizadoEm: firebase.firestore.FieldValue.serverTimestamp() });
       const notifs=cloudDb.collection("notificacoes");
-      tx.set(notifs.doc(),{ tipo:"troca", texto:`O aluno(a) ${nomeMaius} mudou seu horário!\nDe:   ${deLabel}\nPara: ${paraLabel}`, criadoEm: firebase.firestore.FieldValue.serverTimestamp(), nome: alunoSel.nome, de: `${sk}_${idx}`, para: `${dk}_${livres[0]}`, fechou: !!fechou, deLabel, paraLabel });
+      tx.set(notifs.doc(),{ tipo:"troca", texto:`${nomeMaius} mudou seu horário!\nDe:   ${deLabel}\nPara: ${paraLabel}`, criadoEm: firebase.firestore.FieldValue.serverTimestamp(), nome: alunoSel.nome, de: `${sk}_${idx}`, para: `${dk}_${livres[0]}`, fechou: !!fechou, deLabel, paraLabel });
       if(fechou) tx.set(notifs.doc(),{ tipo:"fechamento", texto:`O horário ${deLabel} foi fechado automaticamente: o último aluno (${nomeMaius}) reagendou para ${paraLabel}, não restou nenhum aluno nesse horário.`, criadoEm: firebase.firestore.FieldValue.serverTimestamp() });
     }), 8000);
     tela="pronto"; render();

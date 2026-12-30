@@ -340,7 +340,7 @@ const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Ag
 const FORMAS = [["","—"],["PIX","PIX"],["DINHEIRO","Dinheiro"],["CARTAO","Cartão"]];
 const DEFAULT_CONFIG = {1:12000, 2:18000, 3:22000, 4:33000};
 const START_YEAR = 2026;
-const APP_VERSION = "3.7.6";
+const APP_VERSION = "3.7.7";
 const APP_BUILD = "29/12/2026";
 const AG_TIMES = ["08","09","10","11","14","15","16","17","18","19","20","21"];
 const AG_DAYS = ["Segunda","Terça","Quarta","Quinta","Sexta"];
@@ -1378,7 +1378,7 @@ async function cloudProcessNotificacoes(){
         oldFormat=true;
       }
       const corpoNotif=(d.deLabel && d.paraLabel)
-        ? `<p style="font-size:18px;line-height:1.5;color:var(--ink);font-weight:700;margin:0 0 10px">${esc(String(d.texto||"").split("\n")[0])}</p>
+        ? `<p style="font-size:18px;line-height:1.5;color:var(--ink);font-weight:700;margin:0 0 10px">${esc(String(d.texto||"").split("\n")[0].replace(/^O aluno\(a\)\s+/i,""))}</p>
            <div class="notif-linhas"><span>De:</span><span>${esc(d.deLabel)}</span><span>Para:</span><span>${esc(d.paraLabel)}</span></div>`
         : `<p style="font-size:18px;line-height:1.5;white-space:pre-wrap">${esc(d.texto)}</p>`;
       await modal(`<h3>${d.tipo==="fechamento"?"Horário fechado":"Aviso de reagendamento"}</h3>
