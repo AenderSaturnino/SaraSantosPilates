@@ -159,29 +159,32 @@ function renderRegras(){
       <li>Aulas das <b>08h</b>: reagende até as <b>22h do dia anterior</b>.</li>
       <li>Demais horários: reagende <b>até 1 hora antes</b> do início da aula.</li>
       <li>Depois do prazo, a aula fica <b>confirmada</b> e não pode mais ser reagendada.</li>
-      <li>Escolha apenas horários <b>abertos que já tenham 1 ou 2 alunos</b>. Não oferecemos horário novo nem horário com 3 alunos.</li>
-      <li>Se você for o <b>último aluno</b> do horário antigo, ele será <b>fechado automaticamente</b>.</li>
-      <li>Se seu status estiver <b>“Em Aberto”</b>, pague usando a chave PIX da Sara.</li>
     </ul>
   </div>`;
 }
+function listaBuscaHTML(){
+  if(termo.length<3) return `<p class="hint">Digite a partir do <b>3º caractere</b> do seu nome para buscar.</p>`;
+  const itens=(dados.alunos||[]).map((a,i)=>({a,i})).filter(x=>norm(x.a.nome).includes(termo));
+  if(!itens.length) return `<p class="hint">Nenhum aluno encontrado para “${esc(termo)}”. Confira a grafia ou fale com a Sara.</p>`;
+  return `<div class="aluno-list">${itens.map(x=>`<button class="aluno-btn" data-acao="sel-aluno" data-i="${x.i}">${esc(x.a.nome)}</button>`).join("")}</div>`;
+}
 function renderBusca(){
-  let lista="";
-  if(termo.length<3){
-    lista=`<p class="hint">Digite a partir do <b>3º caractere</b> do seu nome para buscar.</p>`;
-  }else{
-    const itens=(dados.alunos||[]).map((a,i)=>({a,i})).filter(x=>norm(x.a.nome).includes(termo));
-    if(!itens.length) lista=`<p class="hint">Nenhum aluno encontrado para “${esc(termo)}”. Confira a grafia ou fale com a Sara.</p>`;
-    else lista=`<div class="aluno-list">${itens.map(x=>`<button class="aluno-btn" data-acao="sel-aluno" data-i="${x.i}">${esc(x.a.nome)}</button>`).join("")}</div>`;
-  }
   return `<div class="card">
       <h2>Busque pelo seu nome</h2>
       <input id="busca" class="search" type="text" autocomplete="off" placeholder="Digite seu nome" value="${esc(termo)}">
-      ${lista}
+      <div id="listaAlunos">${listaBuscaHTML()}</div>
     </div>${renderRegras()}`;
 }
 function renderFin(){
-  const pago=alunoSel.status==="PAGO";
+  const status=alunoSel.status;
+  if(status==="DESCONHECIDO"){
+    return `<div class="fin pend">
+      <div class="lbl">Situação financeira — ${esc(dados.mesLabel||"Mês atual")}</div>
+      <div class="big" style="font-size:20px">Consulte a Sara</div>
+      <p class="hint" style="margin:0;color:#6a2f9e">Seu nome está na agenda desta semana, mas não consta na lista financeira do mês. Fale com a Sara para confirmar seu status.</p>
+    </div>`;
+  }
+  const pago=status==="PAGO";
   return `<div class="fin ${pago?"pago":"pend"}">
     <div class="lbl">Situação financeira — ${esc(dados.mesLabel||"Mês atual")}</div>
     <div class="big">${pago?"✓ Pago":"Em Aberto"}</div>
@@ -274,8 +277,6 @@ function render(){
   else if(tela==="vagas") app.innerHTML=renderVagas();
   else if(tela==="confirmar") app.innerHTML=renderConfirmar();
   else if(tela==="pronto") app.innerHTML=renderPronto();
-  const inp=document.getElementById("busca");
-  if(inp){ inp.focus(); inp.setSelectionRange(inp.value.length,inp.value.length); }
 }
 async function copiarPix(){
   const chave=String((dados && dados.chavePix)||"").trim();
@@ -330,7 +331,9 @@ async function confirmarTroca(){
 }
 document.getElementById("app").addEventListener("input",e=>{
   if(e.target.id!=="busca") return;
-  termo=e.target.value; render();
+  termo=e.target.value;
+  const box=document.getElementById("listaAlunos");
+  if(box) box.innerHTML=listaBuscaHTML();
 });
 document.getElementById("app").addEventListener("click",async e=>{
   const b=e.target.closest("[data-acao]"); if(!b) return;

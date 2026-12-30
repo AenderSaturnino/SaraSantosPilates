@@ -336,7 +336,7 @@ const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Ag
 const FORMAS = [["","—"],["PIX","PIX"],["DINHEIRO","Dinheiro"],["CARTAO","Cartão"]];
 const DEFAULT_CONFIG = {1:12000, 2:18000, 3:22000, 4:33000};
 const START_YEAR = 2026;
-const APP_VERSION = "3.7.0";
+const APP_VERSION = "3.7.1";
 const APP_BUILD = "29/12/2026";
 const AG_TIMES = ["08","09","10","11","14","15","16","17","18","19","20","21"];
 const AG_DAYS = ["Segunda","Terça","Quarta","Quinta","Sexta"];
@@ -1244,6 +1244,44 @@ function cloudNormalizeAgenda(rd){
   for(const k of Object.keys(rd.fechados||{})) if(rd.fechados[k]) fechados[k]=true;
   return {celulas, fechados};
 }
+function normCloud(s){ return String(s==null?"":s).normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase().replace(/\s+/g," "); }
+function statusEmOutrosMeses(nome){
+  const alvo=normCloud(nome);
+  const anos=Object.keys(state.anos||{}).sort((a,b)=>Number(b)-Number(a));
+  for(const y of anos){
+    const meses=(state.anos[y] && state.anos[y].meses)||[];
+    for(let i=meses.length-1;i>=0;i--){
+      const lista=(meses[i] && meses[i].alunos)||[];
+      for(const a of lista){
+        if(normCloud(a.nome)===alvo) return a.status==="PAGO"?"PAGO":"PENDENTE";
+      }
+    }
+  }
+  return null;
+}
+function cloudAlunosSnapshot(w){
+  const porNorm=new Map();
+  const add=(nome,status)=>{
+    const nm=String(nome==null?"":nome).trim();
+    const key=normCloud(nm);
+    if(!key || porNorm.has(key)) return;
+    porNorm.set(key,{nome:nm,status});
+  };
+  for(const a of (m().alunos||[])) add(a.nome, a.status==="PAGO"?"PAGO":"PENDENTE");
+  for(const k of Object.keys(w.cells||{})){
+    if(w.closed[k]) continue;
+    const arr=w.cells[k]; if(!Array.isArray(arr)) continue;
+    for(const raw of arr){
+      const nm=typeof raw==="string"?raw.trim():"";
+      if(!nm) continue;
+      const key=normCloud(nm);
+      if(porNorm.has(key)) continue;
+      const st=statusEmOutrosMeses(nm);
+      add(nm, st||"DESCONHECIDO");
+    }
+  }
+  return [...porNorm.values()].sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
+}
 function cloudSnapshot(){
   ensureAgWeek();
   const mon=mondayOf(new Date());
@@ -1257,7 +1295,7 @@ function cloudSnapshot(){
       celulas[k]=[0,1,2].map(i=>typeof nm[i]==="string"?nm[i].trim():"");
     }
   }
-  const alunos=(m().alunos||[]).map(a=>({nome:(a.nome||"").trim(), status:a.status==="PAGO"?"PAGO":"PENDENTE"})).filter(a=>a.nome);
+  const alunos=cloudAlunosSnapshot(w);
   return {
     semanaKey: agWeekKey(mon), celulas, fechados, alunos,
     mesAtual: `${curYear}-${pad2(curMonth+1)}`,
